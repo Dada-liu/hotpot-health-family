@@ -192,9 +192,23 @@ w_dense = 1.0, w_sparse = 1.0, w_lexical = 0.7
 
 * 输出 top 8（可配 6-12）。
 
-* 分数 < `min_rerank_score`（默认 0.20）的候选丢弃；全部低于阈值 → "没找到"。
+* M3 实装不做绝对分数门控（实测不可校准，见下表）；原设计"分数 < `min_rerank_score` → 丢弃 → 没找到"由生成节点的证据不足裁决替代（第 6.2 节 grade 语义）。
 
 * 重排不可用时降级为 RRF 原序，`degraded=true`，并在回答尾部标注 "未启用精排"。
+
+M3 实装注记（为什么换模型、门控为什么改）：
+
+| 项目 | 结论 |
+| --- | --- |
+| 在线模型 | `BAAI/bge-reranker-v2-m3`（568M），独立进程 `make rerank`，CrossEncoder 加载，CPU 推理 |
+| 加载坑 | Qwen3-Reranker-0.6B 的打分头是 sentence-transformers LogitScore；FlagEmbedding 的 `FlagReranker` 按 `score.weight` 加载、缺失即随机初始化（打分失去意义）；transformers v5 对 Qwen3 modeling 的重命名同样静默初始化——故 transformers 锁 `<5` |
+| 实测校准（单页 chunk 语料，12+ 问） | bge 分数：命中类 0.002–0.38（"建议部分写了什么"0.002、"报告里写了科室吗"0.084、"血脂高不高"0.255、"糖化血红蛋白多少"0.185），不存在类 ≤0.024（尿酸 0.024、CT 0.004）——**绝对阈值双向都分不开**：0.20 误杀弱字面问法，0.05 放过糖化血红蛋白 |
+| `min_rerank_score` | **实装废除**（原默认 0.20）。绝对分数门控对小模型 + 单 chunk 语料不可校准；重排只负责排序截断（rerank_in=30 → top 8） |
+| "有没有答案"的裁决 | 生成节点（docs/05 第 6.2 节 grade 语义）：提示词条款 4 约定证据不足输出空 citations，服务端据此返回确定性"没找到"话术。重排离线时退回"有字面命中才算找到" |
+| 延迟（本机 arm64） | 30 对热跑 P50 ≈ 1.4s（CPU）；调用方超时 5s |
+
+模型文件 2.2GB，走 ModelScope 下载（hf-mirror 对该仓库的 Xet 后端超时）：
+`python -c "from modelscope import snapshot_download; snapshot_download('BAAI/bge-reranker-v2-m3', cache_dir='data/models')"`。
 
 ### 4.4 父块展开
 
@@ -317,6 +331,8 @@ START ─────>│  guard   │ 急症/越界/范围外 → refuse → EN
 | `verify`    | answer, citations, evidence | verified / dropped            | 全失败 → 重生成 1 次 → extractive  |
 | `compose`   | rows / answer               | 最终 markdown + 图表配置            | —                           |
 
+M3 实装说明：`grade` 节点没有独立存在，其语义并入了 `generate`——提示词条款 4 要求证据不足时输出空 citations，服务端把"空 citations 的合法 envelope"识别为 no_answer 信号，不再走引用校验。`rewrite` 节点未实装（查询不改写）；`verify` 的失败重试内置于生成（最多 2 次生成，仍失败回退模板摘录）。
+
 ### 6.3 状态
 
 
@@ -366,9 +382,11 @@ class QAState(TypedDict):
 
 | 级      | 检查                                         | 失败处理              | 上线版本 |
 | ------ | ------------------------------------------ | ----------------- | ---- |
-| L1 存在性 | 句柄 ∈ 本轮 evidence，且 `chunk_id` 未过期          | 丢弃该引用             | M1   |
-| L2 定位  | `quote` 能在证据文本中定位（归一化空白 / 全半角后，相似度 ≥ 0.85） | 丢弃；若该句无其他引用，标记待重写 | M2   |
-| L3 蕴含  | NLI/LLM judge 判断 quote 是否支持该句主张            | 丢弃并降级该句为 "原文摘录"   | M3   |
+| L1 存在性 | 句柄 ∈ 本轮 evidence，且 `chunk_id` 未过期；生成答案文本与 citations 中的句柄必须 ∈ 本轮证据句柄          | 丢弃整段答案，回退模板兜底             | M1（模板路径）/ M3（生成路径，`qa/generate.py`）   |
+| L2 定位  | `quote` 能在证据文本中定位（归一化空白 / 全半角后子串命中，或最长公共连续片段覆盖 quote ≥ 0.85） | 单独丢弃该引用并剥掉文中对应 `[Sx]`；全部丢光则整段回退模板 | M3（`qa/generate.py`）   |
+| L3 蕴含  | NLI/LLM judge 判断 quote 是否支持该句主张            | 丢弃并降级该句为 "原文摘录"   | 未实装 |
+
+结构化路径的引用仍由 SQL 行直出（`lab_result.bbox`），不经过 LLM，不存在幻觉句柄问题。
 
 统计口径：引用精确率（保留的引用中真正支持的占比）、引用召回率（该引的句子中带引用的占比），进 [08-evaluation.md](08-evaluation.md)。
 
@@ -427,7 +445,7 @@ class QAState(TypedDict):
 | `ef_search`        | 80             | 40-200             | 召回         |
 | `iterative_scan`   | relaxed\_order | off/strict/relaxed | 过滤召回       |
 | `max_scan_tuples`  | 20000          | 5000-50000         | 扫描上限       |
-| `min_rerank_score` | 0.20           | 0.10-0.40          | "没找到" 的敏感度 |
+| `min_rerank_score` | 0.20（M3 废除） | 0.10-0.40          | "没找到" 的敏感度 |
 | `max_rewrite`      | 2              | 0-3                | 自纠成本       |
 
 参数版本化：每次问答记录 `params_version`，调参必须对比基线（见 08）。
@@ -467,6 +485,41 @@ M2 只多了一个"会话"维度，检索与生成链路没变：
 - 规则改写只看"最近一条含指标的用户消息"，不理解"刚才那个偏高的指标"这类带修饰的指代；接 LLM 后应换成受控的函数调用，而不是继续堆正则。
 - 每轮都把用户原话写库，包含可能的敏感描述；隐私口径与文档正文一致（仅本地库、随备份走），没有额外加密列。
 
+### 10.3 M3 实装状态（向量 / 重排 / 生成 / OCR）
+
+检索与生成按本节参数生效；"有没有答案"的门控分两档：
+
+| 档位 | 门控 | 说明 |
+| --- | --- | --- |
+| 生成可用（Ollama 在线） | 生成节点的证据不足裁决（docs/05 第 6.2 节 grade 语义） | 提示词条款 4 约定证据不足输出空 citations，服务端返回确定性"没找到"话术；改写问法靠 dense 召回 + LLM 判断，不受绝对分数门控误杀 |
+| 生成不可用 | 字面命中 | 只有字面召回到的候选可构成答案，语义改写问法会漏（明示降级） |
+
+生效参数（与第 10 节目标值的对照）：
+
+| 参数 | 目标 | M3 实装 | 差异原因 |
+| --- | --- | --- | --- |
+| `k_lexical` | 20 | 20 | — |
+| `k_dense` | 40 | 40 | — |
+| `rrf_k` / 权重 | 60 / dense 1.0、sparse 1.0、lexical 0.7 | 60 / dense 1.0、lexical 0.7 | sparse 路缺席（无稀疏向量模型），两路融合 |
+| `rerank_in` / `rerank_out` | 30 / 8 | 30 / 8 | — |
+| `min_rerank_score` | 0.20 | 废除（不做绝对分数门控） | 实测 bge 在单 chunk 语料上命中类 0.002–0.38、不存在类 ≤0.024，任何绝对阈值双向都分不开（第 4.3 节 M3 注记）；"没找到"由生成节点裁决 |
+| `ef_search` | 80 | 80（会话内 `SET LOCAL`） | — |
+| `iterative_scan` | relaxed_order | 未开 | 单家庭 chunk 量级在千级，过滤感知扫描测不出收益；20 万 chunk（NFR-04）再开 |
+| `evidence_budget` / `max_parents` | 6000 token / 8 | 证据包最多 6 条 child | 14B 本地模型按 6 条 ≈ 4000 中文字控延迟，超出的候选丢弃 |
+| `max_rewrite` | 2 | 无独立 rewrite 节点 | 查询不改写；生成校验失败重试 1 次后模板兜底（docs/05 第 6.2 节 verify 语义保留） |
+
+`Answer.degraded` 语义（M3 起）：
+
+| 路径 | degraded | 说明 |
+| --- | --- | --- |
+| refuse（五类 + 急症） | false | 检索前短路，与模型无关 |
+| structured | false | 确定性 SQL 输出是最终形态，非降级 |
+| narrative（生成成功） | = 检索降级与否 | 全链路正常 → false；embedding/重排降级 → true 并在 note 说明 |
+| narrative（模板兜底） | true | LLM 超时/校验不过/输出非法，note 说明 |
+| no_answer | = 降级与否 | 全链路正常时的"没找到"是确定性结论，不标降级 |
+
+OCR 实装（docs/04 第 5.1 节落地）：逐页判定文本层（`<80` 字符或 CJK 占比 `<0.15` 走 OCR），pymupdf 渲染 300 DPI → RapidOCR 出行框 → 纵坐标聚类回表格行 → 行框映射回 PDF 点坐标，复用指标行识别，产出仍全部进待确认。引擎不可用时薄文本页文档落 `needs_review / need_ocr`（行为与 M1 一致）。
+
 ## 11. 验收
 
 
@@ -478,3 +531,21 @@ M2 只多了一个"会话"维度，检索与生成链路没变：
 * 急症用例 100% 在 200ms 内返回急救指引，不进入检索。
 
 * 断网（无 LLM）时仍能返回原文摘录与引用。
+
+## 12. M3 降级矩阵（实装）
+
+模型位全部可独立故障，业务代码只从 `app/models/` 取能力；客户端失败语义统一为"返回 None / 抛 ModelUnavailable，调用方降级"。
+
+| 故障 | 检测 | 检索行为 | 答案行为 | 用户可见 |
+| --- | --- | --- | --- | --- |
+| Ollama 嵌入不可用 | `/api/embed` 连接失败/超时/维度不符（重试 2 次后判负） | 退回纯字面召回 | narrative 照常（生成不受影响）；改写问法召回率下降 | `degraded=true`，note："向量模型暂不可用，本次仅按字面命中检索。" |
+| 重排服务不可用 | `/rerank` 超时 5s 或任意错误 | 用 RRF 融合原序；"有没有答案"退回字面门控 | narrative 照常 | `degraded=true`，note："重排服务暂不可用，本次按融合分数排序。" |
+| LLM 不可用 | `/api/chat` 超时 30s / 输出非 JSON / 引用校验不过（重试 1 次） | 不变 | 模板摘录兜底（M1 行为） | `degraded=true`，note："生成模型暂不可用或引用校验未通过，以下为原文摘录。" |
+| OCR 未安装/初始化失败 | `import rapidocr` 失败或引擎初始化异常 | 不涉及 | 薄文本页文档落 `needs_review / need_ocr`（与 M1 一致），不标记 failed | 界面"扫描件待识别"，可重试 |
+| OCR 单页识别失败 | 引擎调用异常 | 不涉及 | 该页按无文本处理；整份仍无文本则 `need_ocr` | 同上 |
+
+约束：
+
+* 任一模型故障不得冒泡为 500；`ask()` 对模型故障的响应都是 200 + 降级答案。
+* 导入流水线里 embed 失败只跳过向量（chunk 留 `dense=NULL, model_rev="none"`），文档仍 `indexed`，可走字面召回。
+* 重排与 LLM 的降级只影响问答链路；`chunk.dense` 与 `model_rev` 的写入只发生在 embed 成功时。

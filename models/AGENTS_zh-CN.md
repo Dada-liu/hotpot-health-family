@@ -1,7 +1,7 @@
 # AGENTS.md（中文备份）— models
 
-- 每个服务都是无状态的：请求进、向量/块出，不访问数据库。
-- 固定模型 revision 并在响应里返回；`chunk.model_rev` 记录它，变更即触发重建索引。
-- `embed` 必须一次前向同时返回 dense 与 sparse，不要为同一段文本调两个模型。
-- 批量与超时是契约：embed 32、rerank 50、rerank 超时 3s。
-- 日志不出现文档正文，只记数量、耗时、模型 revision。
+- 每个服务都是无状态的：请求进、分数出，不访问数据库。
+- 模型版本要固定并在响应里返回；打分口径变化（换模型或换加载器）必须在 docs/05 第 4.3 节重新校准并记录。
+- 超时与批量限制是契约的一部分：单次 /rerank ≤ 50 对，调用方超时 5s。
+- 绝不记录文档正文；只记条数、耗时、模型版本。
+- 只用验证过的加载方式：bge-reranker-v2-m3 走 sentence-transformers CrossEncoder。FlagEmbedding 的 FlagReranker 对这个模型族会静默随机初始化打分头；transformers v5 会破坏 Qwen3-Reranker 的加载——见 models/rerank/README.md。

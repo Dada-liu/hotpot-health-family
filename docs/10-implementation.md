@@ -230,16 +230,43 @@ M2 清单里只有提醒、概览、多轮、评测能在这台机器上确定�
 
 退出条件：M2 门禁全项达标；连续 3 天夜间评测无回退。
 
-### M3 打磨（2 周）
+### M3 接入本地模型（向量 / 重排 / LLM / OCR）—— 已完成
 
-产出：
+产出（任务书定义的四块 + 环境）：
 
-- 就诊材料导出（一页式 PDF）、整包导出（加密 zip）。
-- viewer 只读令牌、PWA。
-- 引用 L3（NLI 蕴含）、解析模板黑名单、性能调优。
-- 运维：备份/恢复脚本、升级手册。
+- 向量检索：导入流水线批量 embed 写 `chunk.dense + model_rev`；问答侧 dense + 字面双路召回、RRF 融合、过滤全下推 SQL；HNSW 索引（迁移 0004）。
+- 重排：独立进程 `make rerank`（bge-reranker-v2-m3），召回 → 重排取 top 8；超时/离线退回融合原序。
+- LLM 生成：narrative 路径走 Ollama `/api/chat`，证据约束 + 每事实句 `[Sx]` + 服务端引用校验（L1/L2），不过则回退模板；证据不足由模型输出空 citations 裁决 no_answer；structured 路径保持确定性数值。
+- OCR：RapidOCR 逐页路由（文本层薄 → 渲染 300 DPI → 行框聚类 → 映射回 PDF 点坐标），复用指标行识别，产出仍全部待确认。
+- 环境：docker compose db（pgvector 镜像，55432）；根目录 `.venv`（pip + 阿里云镜像安装，`uv pip` 在本机会被杀，见 `docs/10` 第 9 节）；模型客户端集中在 `app/models/`。
 
-退出条件：09 文的部署检查清单全勾；M3 门禁达标。
+实交付对照与偏差：
+
+| 原计划口径 | 状态 | 说明 |
+| --- | --- | --- |
+| 双轨索引（dense + sparse）+ RRF 三路 | 部分 | sparse 路缺席：无稀疏向量模型，`sparsevec`/`tsv` 列仍未建（docs/06 M3 注记）；dense+lexical 两路融合 |
+| `min_rerank_score` 绝对门控 | 废除 | 实测 bge 在单 chunk 语料上命中类 0.002–0.38、不存在类 ≤0.024，任何绝对阈值双向都分不开；"有没有答案"由生成节点的 sufficiency 输出裁决（docs/05 第 4.3 节 M3 注记） |
+| 重排模型 Qwen3-Reranker-0.6B | 否决 | 打分头加载三坑（FlagEmbedding 随机头 / transformers v5 静默初始化 / LogitScore 无界输出），实测校准不过；改 bge-reranker-v2-m3，数据在 docs/05 |
+| `iterative_scan` 过滤感知扫描 | 推迟 | 单家庭 chunk 量级千级，测不出收益；20 万 chunk（NFR-04）再按 docs/05 4.1 开启 |
+| 查询改写节点（rewrite/grade） | 合并 | 查询不改写；grade 语义并入 generate（空 citations = 证据不足），verify 失败重试 1 次内置于生成 |
+| `app/worker` 常驻进程 | 未建 | 导入仍是请求内同步（M1 口径）；OCR/embed 耗时在本机可接受，worker 留给后续里程碑 |
+
+验收证据（本机实测，2026-12-01）：
+
+- `pytest` 115 条全绿（M2 的 95 + 新增 20：RRF 3、引用校验 8、向量链路 4、OCR 5），`ruff`、`mypy app` 干净。新增用例在 Ollama/DB 不可用时跳过，不用 mock 顶替。
+- 50 条评测 50/50（含五类拒答与 no_answer）；`npm run typecheck` 通过。
+- 改写问法对比（`backend/eval/m3_paraphrase.json`，12 条，报告 `eval/reports/m3_paraphrase_20261201T140814Z.md`）：纯字面 Hit@8 = 4/12，向量 = 12/12，向量+重排 = 12/12（单文档语料上候选唯一，重排不改变名次，其价值在门控与多文档排序）。
+- 延迟 P50（本机 arm64，冷/热）：embed 单查询 28/14ms、批量 32 条 1283/1190ms（≈37ms/条）；检索（dense+RRF，含查询 embed）64/18ms；重排 30 对 1130/416ms；生成（单证据、~150 字输出）6856/5976ms。端到端叙述问答热跑 ≈ 7s，主要是 14B 生成。
+- 端到端：扫描件（纯图片 PDF）上传 → OCR 出 3 项指标待确认 → 确认 → 问"肌酐"得结构化回答，引用 bbox [68.9, 164.2, 594.6, 181.2] 落在页内；问"血脂高不高"（无字面命中）经向量召回 + 生成回答"总胆固醇 6.8 … 血脂偏高 [S1]"，`degraded=false`；点引用回页图 + bbox 高亮可用。
+- 引用校验：坏句柄（[S9]）与无法定位的 quote 均被拦下并整段回退模板（单元测试 + 实跑演示）。
+- 降级：Ollama 不可用时问"血脂高不高"返回 200 + `degraded=true` + note"向量模型暂不可用，本次仅按字面命中检索。"，不 500；结构化问题不受影响；恢复后 `degraded=false`。
+
+代价与已知欠账：
+
+- 生成是延迟大头（P50 ≈ 6s/问）；本机单机单家庭可接受，换更小模型或投机采样是后续优化项。
+- 重排打分口径随模型/版本漂移，门控已不依赖绝对阈值，但排序质量仍受模型影响——50 条评测与改写问法对比集是回归门禁。
+- OCR 对 11pt 小字的数字偶有全半角/空格误识别（已在引擎出口做 NFKC + 数字组拼接清洗）；识别失败的字段落待确认，不自动入档。
+- bge 与 Qwen3 的模型文件不进 git（2.2GB + 1.2GB，走 ModelScope/hf-mirror 下载，`models/rerank/README.md` 有命令）；`data/` 已在 `.gitignore`。
 
 总计约 8-10 周（单人全职）。若只能业余投入，按 1.6 倍估算。
 
@@ -343,6 +370,7 @@ GPU 可选：`docker compose -f docker-compose.yml -f compose.gpu.yml up -d`，e
 | 单人开发工期 | 高 | 延期 | M1 严格砍到闭环；M2/M3 可按价值重排 |
 | 医疗责任 | 低但严重 | 法律风险 | 拒答模板、免责告知、"仅供参考"不等于免责（09 文） |
 | 真实数据进入仓库 | 中 | 隐私事故 | `.gitignore` + 提交前钩子 + fixture 审核 |
+| 本机工具链坑（M3 实测） | 中 | 环境搭建反复 | `uv pip` 在本机会挂死退出 137——用 `python -m venv` + 阿里云镜像（venv 内 `pip.conf`）；hf-mirror 对 Xet 后端仓库（bge-reranker-v2-m3）超时——走 ModelScope 下载；transformers v5 破坏 Qwen3-Reranker 加载——锁 `<5`（详见 docs/05 第 4.3 节） |
 
 ## 10. 完成定义（DoD）
 
