@@ -21,7 +21,8 @@ def test_structured_answer_cites_report(
     body = _ask(owner_client, owner_member, "我爸肌酐是多少？")
     assert body["intent"] == "structured"
     assert "112" in body["answer"]
-    assert body["degraded"] is True
+    # M3：结构化路径按设计是确定性输出，接入模型后不再算降级（待确认数值走 note）
+    assert body["degraded"] is False
     assert body["citations"], "结构化答案必须带引用"
     citation = body["citations"][0]
     assert citation["document_id"] == uploaded_doc["document_id"]

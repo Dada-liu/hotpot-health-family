@@ -241,7 +241,10 @@ onMounted(loadMembers);
           </div>
 
           <p v-if="answer.degraded && !isRefusal" class="answer-disclaimer">
-            {{ answer.latency_ms }} ms · 当前版本用字面检索与规则抽取，尚未接入向量模型与重排。
+            {{ answer.latency_ms }} ms · 本次回答未走完整模型链路{{ answer.note ? "（详见上方说明）" : "" }}
+          </p>
+          <p v-else-if="!isRefusal" class="answer-disclaimer">
+            {{ answer.latency_ms }} ms · 向量检索 + 重排 + 模型生成
           </p>
         </article>
 

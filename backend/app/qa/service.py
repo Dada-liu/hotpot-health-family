@@ -8,9 +8,11 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.ingest.analyte import AnalyteDict
 from app.qa import guard
-from app.retrieve.search import ChunkHit, doc_label, lab_rows, lexical_hits
+from app.qa.generate import generate_narrative
+from app.retrieve.search import ChunkHit, doc_label, hybrid_hits, lab_rows, rerank_pass
 from app.store.models import Document, LabResult, Member
 
 FLAG_TEXT = {
@@ -137,7 +139,7 @@ def _structured_answer(db: Session, rows: list[LabResult]) -> Answer:
         answer=answer + DISCLAIMER,
         citations=citations,
         note=note,
-        degraded=True,
+        degraded=False,  # 结构化路径按设计就是确定性 SQL 输出，非降级
     )
 
 
@@ -150,7 +152,9 @@ def _sentences(text: str, terms: list[str]) -> list[str]:
     return [head[:120]] if head else []
 
 
-def _narrative_answer(db: Session, hits: list[ChunkHit]) -> Answer:
+def _template_narrative(db: Session, hits: list[ChunkHit]) -> Answer:
+    """降级兜底：每个命中块抽一句原文，最多 3 篇（M1 行为）。"""
+    del db
     citations: list[Citation] = []
     pieces: list[str] = []
     for hit in hits[:3]:
@@ -163,6 +167,18 @@ def _narrative_answer(db: Session, hits: list[ChunkHit]) -> Answer:
 
     answer = "在档案里找到这些原文：" + "；".join(pieces) + "。" + DISCLAIMER
     return Answer(intent="narrative", answer=answer, citations=citations, degraded=True)
+
+
+_DEGRADATION_NOTES = {
+    "embedding": "向量模型暂不可用，本次仅按字面命中检索。",
+    "rerank": "重排服务暂不可用，本次按融合分数排序。",
+    "llm": "生成模型暂不可用或引用校验未通过，以下为原文摘录。",
+}
+
+
+def _note(degradations: list[str]) -> str | None:
+    notes = [_DEGRADATION_NOTES[code] for code in ("embedding", "rerank", "llm") if code in degradations]
+    return "；".join(notes) if notes else None
 
 
 def _refusal(result: guard.GuardResult, question: str) -> Answer:
@@ -195,16 +211,65 @@ def ask(db: Session, member: Member, question: str) -> Answer:
             answer.latency_ms = int((time.perf_counter() - started) * 1000)
             return answer
 
-    hits = lexical_hits(db, member.household_id, member.id, question)
+    result = hybrid_hits(db, member.household_id, member.id, question)
+    candidates = result.hits
+    if get_settings().rerank_enabled:
+        reranked = rerank_pass(candidates, question)
+        if reranked is not None:
+            candidates = reranked
+            result.used_rerank = True
+        else:
+            result.degradations.append("rerank")
+    if result.used_rerank:
+        hits = candidates  # rerank_pass 已按 min_rerank_score 做"有没有答案"门控
+    else:
+        lexical_ids = {hit.chunk.id for hit in result.lexical}
+        hits = [hit for hit in candidates if hit.chunk.id in lexical_ids]
+
     if not hits:
         answer = Answer(
             intent="no_answer",
             answer="档案里没有找到相关资料。可以先导入对应的体检报告或化验单，再问一次。",
-            degraded=True,
+            note=_note(result.degradations),
+            degraded=bool(result.degradations),
         )
         answer.latency_ms = int((time.perf_counter() - started) * 1000)
         return answer
 
-    answer = _narrative_answer(db, hits)
+    degradations = list(result.degradations)
+    generated = generate_narrative(db, question, hits)
+    if generated is not None and not generated.sufficient:
+        # 生成节点裁决证据不足（grade 语义）：确定性"没找到"话术，不用模型措辞
+        answer = Answer(
+            intent="no_answer",
+            answer="档案里没有找到相关资料。可以先导入对应的体检报告或化验单，再问一次。",
+            note=_note(degradations),
+            degraded=bool(degradations),
+        )
+    elif generated is not None:
+        cache: dict[str, str] = {}
+        citations = [
+            Citation(
+                handle=item.handle,
+                kind="chunk",
+                document_id=item.document_id,
+                page_no=item.page_no,
+                bbox=item.bbox,
+                title=_doc_title(db, item.document_id, cache),
+                snippet=item.snippet,
+            )
+            for item in generated.citations
+        ]
+        answer = Answer(
+            intent="narrative",
+            answer=generated.answer_md + DISCLAIMER,
+            citations=citations,
+            note=_note(degradations),
+            degraded=bool(degradations),
+        )
+    else:
+        degradations.append("llm")
+        answer = _template_narrative(db, hits)
+        answer.note = _note(degradations)
     answer.latency_ms = int((time.perf_counter() - started) * 1000)
     return answer
