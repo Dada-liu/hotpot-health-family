@@ -8,7 +8,7 @@
 
 * 输入依据：[PRD.md](PRD.md)（不改写，作为唯一原始需求）
 
-* 当前状态：v0.1 **设计阶段**，仓库里只有文档，没有代码。代码按 [docs/10-implementation.md](docs/10-implementation.md) 的里程碑落地。
+* 当前状态：**M0 已交付**（v0.1）——可登录、可建成员、可跑测试、可一键起栈；文档解析与问答在 M1。进度与实际偏差见 [docs/10-implementation.md](docs/10-implementation.md) 第 4 节。
 
 * 技术栈（PRD 指定）：Python + Vue + PostgreSQL/pgvector + bge-m3 + bge-reranker + LangGraph + 引用溯源 + 50 条自建 QA 评测集。
 
@@ -51,18 +51,29 @@
 
 每个目录都带 `README.md`（这一层干什么）与 `AGENTS.md`（改这一层怎么做）。父层只概述直接子目录，细节沉在子目录里。Markdown 是代码：契约、决策、验收先写进 `docs/`，再写代码。
 
-当前仓库只有 `docs/`，代码目录会在 M0 按 [docs/10-implementation.md](docs/10-implementation.md) 创建，并同步补齐各自的 README/AGENTS。
+当前 11 个有代码的目录都已带齐三份文档：`backend/`、`backend/app/`、`backend/app/api/`、`backend/app/core/`、`backend/app/store/`、`backend/tests/`、`frontend/`、`infra/`、`eval/`、`models/`、`scripts/`。M1 新增的包（`ingest`/`retrieve`/`qa`/`schedule`）在建目录时同步补文档，不提前建空目录。
 
 ## 快速开始
 
-尚未可运行。目标形态：
-
-
-
+```bash
+cp .env.example .env                       # 然后填 FHK_SECRET_KEY：openssl rand -hex 32
+docker compose build                       # 首次构建 api 与 web 镜像
+make up                                    # db + api + web
+open http://127.0.0.1:5173                 # 首次进入初始化页：建家庭 + owner 账号
+# API 文档 http://127.0.0.1:8000/api/docs   健康检查 http://127.0.0.1:8000/healthz
 ```
-cp .env.example .env          # 配置数据库、模型服务地址
-docker compose up -d          # postgres(pgvector) + api + worker + web + 模型服务
-open http://127.0.0.1:5173
+
+本地开发（不用容器跑 API/前端）：
+
+```bash
+make db-up && make migrate                 # 只起数据库并建表
+make dev                                   # uvicorn :8000，热重载
+cd frontend && npm install && npm run dev  # vite :5173，/api 代理到 8000
+make test                                  # 21 个用例（集成测试需要 db-up）
 ```
+
+端口：web 5173、api 8000、postgres 55432（都绑 `127.0.0.1`）。`make up` 后 api 容器自己跑 `alembic upgrade head`，不用手工迁移。
+
+M0 能做的：建家庭、登录 / 登出、增删改查家庭成员（软删除需输入姓名确认）、按角色隔离（member 角色只看绑定给自己的成员）。还不能上传文档——那是 M1。
 
 最小可用闭环（M1）：导入一份体检 PDF → 待确认结构化结果 → 提问 "这次有哪些指标异常" → 点引用回到原页高亮。
