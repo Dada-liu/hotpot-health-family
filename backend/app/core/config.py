@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     embed_timeout: float = 15.0
     llm_model: str = "qwen2.5:14b-instruct-q4_K_M"
     llm_timeout: float = 30.0
+    rerank_url: str = "http://127.0.0.1:8082"
+    rerank_timeout: float = 10.0
+    rerank_enabled: bool = True
 
     @field_validator("secret_key")
     @classmethod

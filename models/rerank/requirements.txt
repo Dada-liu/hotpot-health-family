@@ -1,0 +1,19 @@
+# 与仓库根 .venv 共用（make rerank 启动时确保已装）。
+# 体积成本（arm64 macOS，首次下载）：
+#   torch              ~ 2.4GB（含 MPS 后端；CPU 版可再省一半，见 https://pytorch.org 安装说明）
+#   transformers       ~ 12MB + 运行时下载的分词器（必须 <5，见下）
+#   sentence-transformers ~ 30MB
+# 模型权重 Qwen/Qwen3-Reranker-0.6B ~ 1.2GB（首次调用 HuggingFace 时下载；
+# 网络受限时设 HF_ENDPOINT=https://hf-mirror.com 与 HF_HUB_DISABLE_XET=1）。
+#
+# 加载器是 sentence-transformers CrossEncoder：该模型的打分头是 ST 的 LogitScore
+# 模块（对 last-token logits 取 true/false 分），不能用 FlagEmbedding 的
+# FlagReranker（它找 score.weight 头，找不到就随机初始化，打分失去意义），
+# 也不能用 transformers v5（Qwen3 modeling 重命名导致同样静默初始化）。
+sentence-transformers>=5,<7
+torch>=2.4
+transformers>=4.48,<5
+huggingface-hub>=0.24,<1.0
+fastapi>=0.115
+uvicorn>=0.32
+pydantic>=2.9

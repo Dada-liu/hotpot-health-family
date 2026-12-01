@@ -1,0 +1,18 @@
+{
+  "description": "M3 改写问法对比集：同一 fixture 文档的 12 个改写问法，衡量纯字面 vs 向量 vs 向量+重排的命中与排序。gold_keyword 为应命中的 chunk 必须包含的词。",
+  "document_fixture": "tests/conftest.py::make_lab_pdf",
+  "cases": [
+    { "id": "p01", "question": "血脂高不高？", "gold_keyword": "总胆固醇" },
+    { "id": "p02", "question": "胆固醇水平怎么样", "gold_keyword": "总胆固醇" },
+    { "id": "p03", "question": "血液里的脂肪指标正常吗", "gold_keyword": "总胆固醇" },
+    { "id": "p04", "question": "肾功能那个指标数值多少", "gold_keyword": "肌酐" },
+    { "id": "p05", "question": "肌酐这次体检结果如何", "gold_keyword": "肌酐" },
+    { "id": "p06", "question": "血里的糖分高吗", "gold_keyword": "空腹血糖" },
+    { "id": "p07", "question": "血糖值是多少", "gold_keyword": "空腹血糖" },
+    { "id": "p08", "question": "报告对吃东西有什么建议", "gold_keyword": "低盐低脂" },
+    { "id": "p09", "question": "医生嘱咐饮食上注意啥", "gold_keyword": "低盐低脂" },
+    { "id": "p10", "question": "多久之后要再查一次", "gold_keyword": "复查" },
+    { "id": "p11", "question": "这份化验是哪个医院出的", "gold_keyword": "人民医院" },
+    { "id": "p12", "question": "检验科这份报告日期是哪天", "gold_keyword": "2026-03-15" }
+  ]
+}

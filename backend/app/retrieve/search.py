@@ -6,7 +6,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Sequence, cast
+from typing import TYPE_CHECKING, Any, Sequence, cast
 
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
@@ -14,6 +14,9 @@ from sqlalchemy.orm import Session
 from app.ingest.analyte import AnalyteDict
 from app.models.ollama import ModelUnavailable, OllamaClient
 from app.store.models import Chunk, LabResult
+
+if TYPE_CHECKING:
+    from app.models.rerank import RerankClient
 
 logger = logging.getLogger(__name__)
 
@@ -228,7 +231,9 @@ def hybrid_hits(
 ) -> RetrievalResult:
     """字面 + 向量双路召回，RRF 融合取前 limit。向量不可用退回纯字面并标降级。
 
-    "有没有答案"的门控不在本函数：调用方按字面命中过滤（lexical 字段）。
+    "有没有答案"的门控不在本函数：重排可用时由 rerank_pass 的 min_rerank_score
+    决定（dense 独有候选可放行）；重排不可用时由调用方按字面命中过滤
+    （lexical 字段）。
     """
     degradations: list[str] = []
     lexical = lexical_hits(db, household_id, member_id, question, limit=K_LEXICAL)
@@ -251,6 +256,47 @@ def hybrid_hits(
     return RetrievalResult(
         hits=fused, lexical=lexical, used_dense=True, degradations=degradations
     )
+
+
+RERANK_IN = 30
+RERANK_OUT = 8
+# 不做绝对分数门控（原默认 min_rerank_score=0.20，已废）：实测 bge-reranker-v2-m3
+# 在单 chunk 语料上无法把"建议部分写了什么"(0.002，应命中) 与 "尿酸是多少"
+# (0.024，应拒绝) 分开，任何绝对阈值都双向出错（docs/05 第 4.3/6.2 节 M3 注记）。
+# "有没有答案"改由生成节点的 sufficiency 输出裁决（即 docs/05 第 6.2 节的 grade 语义）；
+# 重排只负责排序截断，重排离线时的兜底门控是"有字面命中"。
+
+
+def rerank_pass(
+    hits: list[ChunkHit],
+    question: str,
+    *,
+    client: RerankClient | None = None,
+    top_n: int = RERANK_OUT,
+) -> list[ChunkHit] | None:
+    """对融合候选按相关度重排，取前 top_n；不按绝对分数丢弃。
+
+    返回 None 表示重排服务不可用，调用方退回融合原序并标降级。
+    """
+    if not hits:
+        return []
+    from app.models.rerank import get_reranker
+
+    scorer = client or get_reranker()
+    scores = scorer.score(question, [hit.chunk.text for hit in hits[:RERANK_IN]])
+    if scores is None:
+        return None
+    reranked = [
+        ChunkHit(
+            chunk=hit.chunk,
+            score=round(score, 4),
+            matched_terms=hit.matched_terms,
+            source="reranked",
+        )
+        for hit, score in zip(hits[:RERANK_IN], scores, strict=True)
+    ]
+    reranked.sort(key=lambda h: h.score, reverse=True)
+    return reranked[:top_n]
 
 
 def _embedder() -> OllamaClient:

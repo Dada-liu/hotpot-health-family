@@ -11,6 +11,7 @@ help:
 	@echo "make db-up       仅启动 PostgreSQL（127.0.0.1:55432）"
 	@echo "make migrate     执行 Alembic 迁移"
 	@echo "make dev         启动 API（:8000，热重载）"
+	@echo "make rerank      启动重排服务（:8082，M3，权重只在本进程加载）"
 	@echo "make test        运行全部测试（无数据库时集成测试自动跳过）"
 	@echo "make lint/typecheck/fmt"
 	@echo "make up/down     起停全栈（api + web + db）"
@@ -27,6 +28,9 @@ env:
 
 dev: env
 	cd $(BACKEND) && $(PY) -m uvicorn app.main:app --reload --port 8000
+
+rerank:
+	cd models/rerank && $(PY) -m uvicorn server:app --host 127.0.0.1 --port 8082
 
 test:
 	cd $(BACKEND) && $(PY) -m pytest
