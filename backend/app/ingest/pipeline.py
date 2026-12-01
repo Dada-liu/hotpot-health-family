@@ -9,7 +9,19 @@ from sqlalchemy.orm import Session
 from app.core.ids import new_id
 from app.ingest.analyte import AnalyteDict, extract_rows
 from app.ingest.chunker import build_chunks
-from app.ingest.pdf import ParsedPage, cjk_ratio, classify, find_date, find_org, parse_pdf
+from app.ingest.pdf import (
+    ParsedBlock,
+    ParsedPage,
+    cjk_ratio,
+    classify,
+    find_date,
+    find_org,
+    is_thin,
+    parse_pdf,
+    render_pages,
+)
+from app.models.ocr import ModelUnavailable as OcrUnavailable
+from app.models.ocr import OcrLine, get_engine
 from app.models.ollama import ModelUnavailable, get_client
 from app.store.models import Block, Chunk, ChunkParent, Document, DocumentPage, LabResult
 
@@ -18,6 +30,97 @@ logger = logging.getLogger(__name__)
 PARSER = "pymupdf"
 PARSER_VERSION = "1.28"
 EMBED_BATCH = 32
+OCR_DPI = 300  # docs/04 第 2 节：扫描页渲染 200-300 DPI；识别小字号取上限
+
+
+def _cluster_rows(lines: list[OcrLine]) -> list[OcrLine]:
+    """OCR 逐框输出会把表格行拆成多框（名称/数值/区间分列），按纵坐标聚回成行。
+
+    判定：两框 y 区间重叠 ≥ 较矮框的 60% 视为同一行；行内按 x 排序拼接。
+    """
+    rows: list[list[OcrLine]] = []
+    for line in sorted(lines, key=lambda item: (item.bbox[1], item.bbox[0])):
+        y0, y1 = line.bbox[1], line.bbox[3]
+        height = max(y1 - y0, 1.0)
+        placed = False
+        for row in rows:
+            row_y0 = min(item.bbox[1] for item in row)
+            row_y1 = max(item.bbox[3] for item in row)
+            overlap = min(y1, row_y1) - max(y0, row_y0)
+            if overlap >= 0.6 * min(height, max(row_y1 - row_y0, 1.0)):
+                row.append(line)
+                placed = True
+                break
+        if not placed:
+            rows.append([line])
+
+    merged: list[OcrLine] = []
+    for row in rows:
+        row.sort(key=lambda item: item.bbox[0])
+        merged.append(
+            OcrLine(
+                text=" ".join(item.text for item in row),
+                bbox=[
+                    min(item.bbox[0] for item in row),
+                    min(item.bbox[1] for item in row),
+                    max(item.bbox[2] for item in row),
+                    max(item.bbox[3] for item in row),
+                ],
+                conf=min(item.conf for item in row),
+            )
+        )
+    return merged
+
+
+def _ocr_thin_pages(parsed_pages: list[ParsedPage], data: bytes) -> set[int]:
+    """对文本层过薄的页跑 OCR，行框映射回 PDF 点坐标。返回走了 OCR 的页号。
+
+    OCR 引擎不可用或单页识别失败时跳过该页（保持薄文本，最终由调用方按
+    need_ocr 处理）；任何情况下不让异常冒泡进主流程。
+    """
+    thin = [page for page in parsed_pages if is_thin(page.text)]
+    if not thin:
+        return set()
+    try:
+        engine = get_engine()
+    except OcrUnavailable:
+        logger.warning("ocr engine unavailable")
+        return set()
+    images = render_pages(data, [page.page_no for page in thin], dpi=OCR_DPI)
+    ocr_routed: set[int] = set()
+    for page in thin:
+        image = images.get(page.page_no)
+        if image is None:
+            continue
+        png, width_px, height_px = image
+        try:
+            lines = engine.ocr_image(png)
+        except OcrUnavailable:
+            logger.warning("ocr page failed doc page=%s", page.page_no)
+            continue
+        if not lines:
+            continue
+        lines = _cluster_rows(lines)
+        scale_x = page.width_pt / width_px
+        scale_y = page.height_pt / height_px
+        page.blocks = [
+            ParsedBlock(
+                page_no=page.page_no,
+                text=line.text,
+                bbox=[
+                    line.bbox[0] * scale_x,
+                    line.bbox[1] * scale_y,
+                    line.bbox[2] * scale_x,
+                    line.bbox[3] * scale_y,
+                ],
+                reading_order=index,
+                conf=line.conf,
+            )
+            for index, line in enumerate(lines)
+        ]
+        page.text = "\n".join(line.text for line in lines)
+        ocr_routed.add(page.page_no)
+    return ocr_routed
 
 
 def ingest_document(db: Session, document: Document, data: bytes) -> Document:
@@ -26,6 +129,8 @@ def ingest_document(db: Session, document: Document, data: bytes) -> Document:
         document.parser = PARSER
         document.parser_version = PARSER_VERSION
         document.page_count = parsed.page_count
+
+        ocr_routed = _ocr_thin_pages(parsed.pages, data)
 
         if parsed.char_count < 80 or cjk_ratio(parsed.text) < 0.15:
             document.status = "needs_review"
@@ -45,7 +150,7 @@ def ingest_document(db: Session, document: Document, data: bytes) -> Document:
                     page_no=page.page_no,
                     width_pt=page.width_pt,
                     height_pt=page.height_pt,
-                    route="text",
+                    route="ocr" if page.page_no in ocr_routed else "text",
                     text=page.text,
                 )
             )
@@ -58,6 +163,7 @@ def ingest_document(db: Session, document: Document, data: bytes) -> Document:
                         block_type=block.block_type,
                         bbox=block.bbox,
                         text=block.text,
+                        conf=block.conf,
                         reading_order=block.reading_order,
                     )
                 )

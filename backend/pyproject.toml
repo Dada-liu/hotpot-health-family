@@ -25,6 +25,11 @@ dependencies = [
   "itsdangerous>=2.2,<3",
   "python-dateutil>=2.9,<3",
   "httpx>=0.27,<1",
+  # M3 OCR：onnxruntime 本地推理，PP-OCR 中文模型随包自带（首次使用解压到用户缓存）。
+  # 体积：rapidocr+onnxruntime+opencv-headless 合计约 90MB（arm64 wheel）。
+  # rapidocr v3 的推理引擎是独立包，不随 extras 安装。
+  "rapidocr>=3.0,<4",
+  "onnxruntime>=1.17",
 ]
 
 [project.optional-dependencies]

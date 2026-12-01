@@ -16,6 +16,7 @@ class ParsedBlock:
     bbox: list[float]
     reading_order: int
     block_type: str = "paragraph"
+    conf: float = 0.99
 
 
 @dataclass
@@ -46,6 +47,33 @@ def cjk_ratio(text: str) -> float:
         return 0.0
     cjk = sum(1 for char in text if "\u4e00" <= char <= "\u9fff")
     return cjk / len(text)
+
+
+# docs/04 第 5.1 节文本层判定（页级）：字符足够且 CJK 占比够才走 text 路由
+THIN_CHAR_MIN = 80
+THIN_CJK_MIN = 0.15
+
+
+def is_thin(text: str) -> bool:
+    """页面文本层过薄（扫描件/拍照/纯图）时需要 OCR。"""
+    return len(text.strip()) < THIN_CHAR_MIN or cjk_ratio(text) < THIN_CJK_MIN
+
+
+def render_pages(
+    data: bytes, page_nos: list[int], dpi: int = 200
+) -> dict[int, tuple[bytes, int, int]]:
+    """把指定页渲染成 PNG。返回 {page_no: (png_bytes, width_px, height_px)}。"""
+    doc = pymupdf.open(stream=data, filetype="pdf")
+    rendered: dict[int, tuple[bytes, int, int]] = {}
+    try:
+        for page_no in page_nos:
+            if page_no < 1 or page_no > doc.page_count:
+                continue
+            pixmap = doc[page_no - 1].get_pixmap(dpi=dpi)
+            rendered[page_no] = (pixmap.tobytes("png"), pixmap.width, pixmap.height)
+    finally:
+        doc.close()
+    return rendered
 
 
 def parse_pdf(data: bytes) -> ParsedDocument:

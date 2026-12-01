@@ -192,6 +192,27 @@ def blank_pdf() -> bytes:
     return make_blank_pdf()
 
 
+def make_scan_lab_pdf(lines: list[str] | None = None) -> bytes:
+    """生成纯图片 PDF（无文本层）：先排版文本页，渲染成位图再嵌回单页 PDF。"""
+    import pymupdf
+
+    source = pymupdf.open(stream=make_lab_pdf(lines), filetype="pdf")
+    pixmap = source[0].get_pixmap(dpi=200)
+    rect = source[0].rect
+    target = pymupdf.open()
+    page = target.new_page(width=rect.width, height=rect.height)
+    page.insert_image(page.rect, pixmap=pixmap)
+    data = target.tobytes()
+    target.close()
+    source.close()
+    return data
+
+
+@pytest.fixture
+def scan_lab_pdf() -> bytes:
+    return make_scan_lab_pdf()
+
+
 @pytest.fixture
 def owner_member(owner_client: TestClient, db_session: Session) -> str:
     response = owner_client.post(
