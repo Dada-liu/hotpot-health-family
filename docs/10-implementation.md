@@ -121,7 +121,7 @@ M0 已建：`backend/`、`backend/app/`、`backend/app/api/`、`backend/app/core
 - **Node 22 而非 20 LTS**：本机 22，Vite 5 支持。
 - **pg_jieba 未进 M0 镜像**：`init.sql` 检测到扩展缺失只 NOTICE 跳过；`infra/postgres/Dockerfile` 提供编译版，M1 做中文全文检索时切换。
 
-退出条件复核：`make db-up && make migrate && make test` 全绿（21 passed），`/api/docs` 可打开，`/healthz` 返回 `{"status":"ok","db":"ok"}`，`npm run build` 通过（110 kB JS / 43 kB gzip）。`make up` 的镜像构建属于发布前演练，见第 11 节。
+退出条件复核：`make db-up && make migrate && make test` 全绿（21 passed），`/api/docs` 可打开，`/healthz` 返回 `{"status":"ok","db":"ok"}`，`npm run build` 通过（110 kB JS / 43 kB gzip）。`make up` 已实测：api/web 镜像构建成功，三个容器 healthy，经 nginx 走通 bootstrap → me → 建成员 → 列表 → 登出；迁移在一次性库上跑通 upgrade → downgrade base → upgrade。CI 尚未在 GitHub 上实跑。
 
 ### M1 可用闭环（3 周）
 
