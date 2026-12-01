@@ -117,16 +117,16 @@ M0 已建：`backend/`、`backend/app/`、`backend/app/api/`、`backend/app/core
 实际技术栈偏差：
 
 - **Python 3.14 而非 3.12**：本机只有 3.14，已全部跑通；容器镜像固定 3.12。`pyproject.toml` 声明 `>=3.12`，两条路径都保留。风险点是 3.14 上第三方包的 wheel 覆盖，若 CI 用 3.12 而本地用 3.14，需保证两边都绿。
-- **M0 未引入 Element Plus**：两个页面用原生 CSS，省掉一个依赖与主题适配。M1 做文档查看器时再引，届时要统一间距与字号 token，别两套样式并存。
+- **M0 未引入 Element Plus**：两个页面用原生 CSS。M1 做文档查看器时评估过，最终仍不引入：查看器只需要图片 + 绝对定位高亮，原生 CSS 足够，少一个主题体系要维护。
 - **Node 22 而非 20 LTS**：本机 22，Vite 5 支持。
 - **pg_jieba 未进 M0 镜像**：`init.sql` 检测到扩展缺失只 NOTICE 跳过；`infra/postgres/Dockerfile` 提供编译版，M1 做中文全文检索时切换。
 - **前端在 M0 末按新准则重做了一遍**：社区调研后新增 [11-frontend-guidelines.md](11-frontend-guidelines.md)，据此把前端从"顶部栏 + 表格"改成"侧栏 Shell + 成员卡 + 原生 dialog"，并把 `window.prompt` 换成带确认词的对话框。改动只在样式与交互层，接口与类型未变，21 个后端测试不受影响。
 
 退出条件复核：`make db-up && make migrate && make test` 全绿（21 passed），`/api/docs` 可打开，`/healthz` 返回 `{"status":"ok","db":"ok"}`，`npm run build` 通过（110 kB JS / 43 kB gzip）。`make up` 已实测：api/web 镜像构建成功，三个容器 healthy，经 nginx 走通 bootstrap → me → 建成员 → 列表 → 登出；迁移在一次性库上跑通 upgrade → downgrade base → upgrade。CI 尚未在 GitHub 上实跑。
 
-### M1 可用闭环（3 周）
+### M1 可用闭环（3 周）—— 已完成（M1.1 确定性版）
 
-产出：
+原计划产出：
 
 - 上传 → 文本层解析 / OCR → 指标抽取 → 分块 → 嵌入 → 索引 → 待确认。
 - 原文查看器 + bbox 高亮。
@@ -135,7 +135,44 @@ M0 已建：`backend/`、`backend/app/`、`backend/app/api/`、`backend/app/core
 - 手动提醒 + 站内通知。
 - 评测：20 条子集 + 全部拒答用例进 CI。
 
-退出条件：PRD 验收清单第 1-7、10 条通过；`eval-fast` 达 M1 门禁。
+实交付对照：
+
+| 原计划 | 状态 | 说明 |
+| --- | --- | --- |
+| 上传 + 解析 + 指标抽取 + 分块 + 索引 | 完成 | `pymupdf` 抽文本层与块坐标；20 个常用指标词典（名称 + 别名 + 参考区间）；chunk 目标 320 字、上限 640；文档状态 `uploaded → parsed → indexed`，失败落 `failed` 并记 `error_code` |
+| OCR | 推迟 | 无文本层（`char_count < 80` 或 CJK 占比 < 0.15）直接标 `needs_review / need_ocr`，界面说明"扫描件待识别"，不假装解析成功 |
+| 向量嵌入 | 预留不启用 | `chunk.dense vector(1024)` 与 `model_rev` 列已建，本轮只写 `model_rev="none"`；本机没有 bge-m3 服务 |
+| 混合检索 + 重排 | 降级为字面召回 | `pg_trgm` 的 `similarity()` + `ILIKE` 多词命中，取 20 条；不引入 zhparser/pg_jieba，也没有 reranker |
+| structured 路径 | 完成 | 按指标分组给"共 N 次、最近一次值/区间/高低、最早一次对比"，附 L1 引用（行级 bbox） |
+| narrative 路径 | 抽取式模板 | 每个命中块抽一句原文，最多 3 篇，句末挂 `[Sx]`；答案由模板拼接，不调用 LLM |
+| 引用校验 | L1 | 引用只允许来自本次命中的行/块，`bbox` 来自解析结果；没有 NLI/蕴含校验（L3） |
+| 五类拒答 + 急症直达 | 完成 | 守卫在检索之前短路，顺序 急症 → 诊断 → 用药 → 法律 → 第三方；拒答不带引用 |
+| 原文查看器 + bbox 高亮 | 完成 | 后端把 PDF 每页渲染成 PNG 并缓存，前端按百分比叠 bbox；不用 pdf.js |
+| 手动提醒 + 站内通知 | 推迟到 M2 | `reminder/occurrence/delivery` 表未建，侧栏"提醒"仍是占位 |
+| 评测 20 条进 CI | 完成 | `backend/eval/m1_questions.json` + `tests/integration/test_eval_m1.py`，随 `pytest` 跑 |
+| SSE 流式回答 | 推迟 | `POST /api/qa/ask` 一次性返回 JSON，契约见 docs/06 4.3 留到有生成模型时再接 |
+
+为什么是"确定性版"：
+
+这台机器没有 bge-m3、bge-reranker、PaddleOCR，也没有任何 LLM API Key。硬造一个假模型只会把接口和状态机带偏，所以本轮**先把契约做实、把模型位留空**：
+
+- 表结构、状态机、引用协议按 docs/04/05/06 落地，后面接模型只换内部实现；
+- 检索先靠字面命中，答案用模板抽取，`Answer.degraded=true` 明示"模型链路未启用"；
+- 代价是召回怕改写（"血脂高不高"未必命中"总胆固醇"），答案不会归纳，只能复述原文。这两点等向量与重排接上后再评估，不在 M1 假装解决。
+
+已知欠账：
+
+- 会话仍无法服务端吊销（见 11.1），M1 没动。
+- 文档详情一次性返回全部指标，报告页数多时未分页；M2 再按页拉取。
+- 页图缓存在 `data_dir/preview/`，没有清理策略，靠备份脚本一起带走。
+
+验收证据：
+
+- `make test` 55 passed（M0 21 + M1 文档/问答/评测 34），`make lint`、`make typecheck` 通过。
+- 评测子集 20/20 通过；五类拒答各一条且引用为空。
+- 迁移在一次性库上 `upgrade → downgrade base → upgrade` 通过（含 `vector`/`pg_trgm` 扩展）。
+- 浏览器实测：登录 → 导入 PDF → 自动抽出 3 项指标 → 原文页图 + bbox 对齐 → 确认入库 → 问"肌酐是多少"得到带 [1] 的回答 → 点来源跳原文并高亮 → 急症提问触发 120 提示 → 无依据提问给出"换个问法 / 去导入报告"。
+- `npm run build` 通过（148 kB JS / 56 kB gzip）。
 
 ### M2 好用（2-3 周）
 

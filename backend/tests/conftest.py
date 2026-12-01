@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -11,6 +12,7 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 os.environ.setdefault("FHK_SECRET_KEY", "test-secret-key-" + "0" * 32)
 os.environ.setdefault("FHK_ENV", "test")
+os.environ.setdefault("FHK_DATA_DIR", tempfile.mkdtemp(prefix="fhk-test-data-"))
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -23,6 +25,7 @@ if TEST_DB_URL:
 
 from app.core.db import get_session_factory, reset_engine  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
+from app.ingest.seed import seed_analytes  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.store.models import AppUser, Base, Household, Member  # noqa: E402
 
@@ -52,9 +55,20 @@ def _prepare_database():
         yield
         return
     engine = create_engine(TEST_DB_URL)
+    with engine.begin() as conn:
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     engine.dispose()
+
+    reset_engine()
+    session = get_session_factory()()
+    try:
+        seed_analytes(session)
+    finally:
+        session.close()
+
     yield
     reset_engine()
 
@@ -126,3 +140,74 @@ def member_user(db_session: Session, owner_client: TestClient) -> dict[str, str]
     db_session.add_all([member, user])
     db_session.commit()
     return {"email": user.email, "password": "mother2026ok", "member_id": member.id}
+
+
+# ---------- M1：测试用 PDF 生成 ----------
+
+
+def make_lab_pdf(
+    lines: list[str] | None = None, title: str = "示例市第一人民医院 检验报告"
+) -> bytes:
+    """生成一份带文本层的单页 PDF，用来替代真实化验单。"""
+    import pymupdf
+
+    body = lines or [
+        "姓名：王建国    性别：男    年龄：69",
+        "检验日期：2026-03-15    科室：检验科",
+        "项目                结果        参考范围        单位",
+        "肌酐                112         57-97           μmol/L   ↑",
+        "总胆固醇            6.8         3.1-5.2         mmol/L   ↑",
+        "空腹血糖            5.4         3.9-6.1         mmol/L",
+        "建议：低盐低脂饮食，三个月后复查。",
+    ]
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((72, 72), title, fontname="china-s", fontsize=14)
+    y = 110
+    for line in body:
+        page.insert_text((72, y), line, fontname="china-s", fontsize=11)
+        y += 22
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def make_blank_pdf() -> bytes:
+    import pymupdf
+
+    doc = pymupdf.open()
+    doc.new_page(width=595, height=842)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+@pytest.fixture
+def lab_pdf() -> bytes:
+    return make_lab_pdf()
+
+
+@pytest.fixture
+def blank_pdf() -> bytes:
+    return make_blank_pdf()
+
+
+@pytest.fixture
+def owner_member(owner_client: TestClient, db_session: Session) -> str:
+    response = owner_client.post(
+        "/api/members",
+        json={"name": "王建国", "relation": "父亲", "sex": "male", "birth_date": "1957-09-12"},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+@pytest.fixture
+def uploaded_doc(owner_client: TestClient, owner_member: str, lab_pdf: bytes) -> dict:
+    response = owner_client.post(
+        "/api/documents",
+        data={"member_id": owner_member},
+        files={"file": ("lab.pdf", lab_pdf, "application/pdf")},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()

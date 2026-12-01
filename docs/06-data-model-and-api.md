@@ -299,6 +299,13 @@ CREATE INDEX chunk_scope_idx ON chunk (household_id, member_id, is_current, doc_
 CREATE INDEX chunk_doc_idx ON chunk (document_id, is_current);
 ```
 
+M1.1 实装差异（迁移 `0002_m1_ingest`）：
+
+- `sparse sparsevec` 与 `tsv tsvector` 两列**没有建**。本轮没有稀疏向量模型，也没有中文分词器（官方 pgvector 镜像里没有 pg_jieba）。
+- 字面召回改用 `pg_trgm`：`CREATE EXTENSION pg_trgm` + `CREATE INDEX chunk_trgm_idx ON chunk USING gin (text gin_trgm_ops)`，查询走 `similarity()` / `ILIKE`。
+- `dense vector(1024)` 建了但只写 NULL，`model_rev` 固定 `"none"`；接 bge-m3 时再补回填任务与 HNSW 索引。
+- 代价：升级到向量检索需要一次新迁移补列与索引，旧数据要重新 embed；好处是当前镜像不用换、CI 不用装分词扩展。
+
 说明：
 
 - `m=16 / ef_construction=64` 是 pgvector 的常用默认；单机 20 万行建索引在分钟级。
@@ -570,6 +577,14 @@ data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 ```json
 {"error": {"code": "model_unavailable", "message": "模型服务暂不可用", "request_id": "req_01H..."}}
 ```
+
+### 4.2.1 M1.1 实装差异
+
+- 上传是**同步**的：`POST /api/documents` 落盘后当场跑解析，返回 201 时文档已经是 `indexed` 或 `needs_review`，没有异步 job 队列。大文件会让请求变慢（25MB 上限），换来的是前端不用轮询。
+- `GET /api/documents/{id}` 多返回 `pages: [{page_no, width_pt, height_pt}]`，供前端按比例叠 bbox。
+- 新增 `GET /api/documents/{id}/pages/{page_no}.png`：用 pymupdf 把该页渲染成 PNG（2x），缓存在 `data_dir/preview/`，走登录态鉴权。前端不解析 PDF，只显示图片 + 高亮框。
+- `POST /api/qa/ask` 返回一次性 JSON（字段见 `AskOut`），**没有 SSE**；`risk` 为 null 表示正常回答，拒答时 `citations` 必为空。
+- 说话人/多轮：请求体里只有 `member_id` + `question`，没有会话 id 与历史；多轮与指代在 M2。
 
 ## 5. 一致性与并发
 

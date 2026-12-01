@@ -112,3 +112,129 @@ class MemberOut(BaseModel):
     is_minor: bool
     note: str | None
     created_at: datetime
+
+
+# ---------- M1：文档与问答 ----------
+
+DocType = Literal[
+    "exam_report",
+    "lab_report",
+    "outpatient_note",
+    "discharge_summary",
+    "imaging_report",
+    "prescription",
+    "billing",
+    "invoice",
+    "vaccine",
+    "other",
+]
+DocStatus = Literal[
+    "uploaded",
+    "classified",
+    "parsed",
+    "structured",
+    "chunked",
+    "indexed",
+    "needs_review",
+    "confirmed",
+    "failed",
+]
+
+
+class DocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    member_id: str
+    doc_type: DocType
+    org: str | None
+    doc_date: date | None
+    status: DocStatus
+    review_status: str
+    page_count: int | None
+    file_size: int
+    mime: str
+    error_code: str | None
+    created_at: datetime
+
+
+class DocumentUploadOut(BaseModel):
+    document_id: str
+    status: DocStatus
+    duplicate: bool
+    document: DocumentOut
+
+
+class LabResultOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    document_id: str
+    analyte_name: str
+    value_text: str
+    value_num: float | None
+    unit: str | None
+    ref_low: float | None
+    ref_high: float | None
+    flag: str
+    measured_at: date | None
+    confidence: float
+    review_status: str
+    page_no: int
+    bbox: list[float] | None
+
+
+class LabResultPatch(BaseModel):
+    analyte_name: str | None = Field(default=None, min_length=1, max_length=80)
+    value_text: str | None = Field(default=None, min_length=1, max_length=64)
+    unit: str | None = Field(default=None, max_length=32)
+    ref_low: float | None = None
+    ref_high: float | None = None
+    flag: Literal["normal", "high", "low", "unknown"] | None = None
+    measured_at: date | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one(self) -> LabResultPatch:
+        if not self.model_fields_set:
+            raise ValueError("至少提供一个要修改的字段")
+        return self
+
+
+class PageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    page_no: int
+    width_pt: float
+    height_pt: float
+
+
+class DocumentDetailOut(BaseModel):
+    document: DocumentOut
+    pages: list[PageOut]
+    results: list[LabResultOut]
+    pending_count: int
+
+
+class AskIn(BaseModel):
+    member_id: str = Field(min_length=1, max_length=64)
+    question: str = Field(min_length=1, max_length=500)
+
+
+class CitationOut(BaseModel):
+    handle: str
+    kind: Literal["chunk", "lab"]
+    document_id: str
+    page_no: int
+    bbox: list[float] | None
+    title: str
+    snippet: str
+
+
+class AskOut(BaseModel):
+    intent: str
+    answer: str
+    citations: list[CitationOut]
+    risk: str | None
+    note: str | None
+    degraded: bool
+    latency_ms: int

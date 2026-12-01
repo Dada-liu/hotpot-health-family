@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     session_max_age: int = 1800
     allow_external: bool = False
+    max_upload_mb: int = 25
     version: str = "0.1.0"
 
     @field_validator("secret_key")

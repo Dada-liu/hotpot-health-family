@@ -8,7 +8,7 @@
 
 * 输入依据：[PRD.md](PRD.md)（不改写，作为唯一原始需求）
 
-* 当前状态：**M0 已交付**（v0.1）——可登录、可建成员、可跑测试、可一键起栈；文档解析与问答在 M1。进度与实际偏差见 [docs/10-implementation.md](docs/10-implementation.md) 第 4 节。
+* 当前状态：**M1 已交付**（v0.2，确定性版）——可登录、可建成员、可导入 PDF、可核对指标、可带引用问答、可回原文高亮；OCR、向量检索、LLM 生成、提醒在后续里程碑。进度与实际偏差见 [docs/10-implementation.md](docs/10-implementation.md) 第 4 节。
 
 * 技术栈（PRD 指定）：Python + Vue + PostgreSQL/pgvector + bge-m3 + bge-reranker + LangGraph + 引用溯源 + 50 条自建 QA 评测集。
 
@@ -52,7 +52,7 @@
 
 每个目录都带 `README.md`（这一层干什么）与 `AGENTS.md`（改这一层怎么做）。父层只概述直接子目录，细节沉在子目录里。Markdown 是代码：契约、决策、验收先写进 `docs/`，再写代码。
 
-当前 11 个有代码的目录都已带齐三份文档：`backend/`、`backend/app/`、`backend/app/api/`、`backend/app/core/`、`backend/app/store/`、`backend/tests/`、`frontend/`、`infra/`、`eval/`、`models/`、`scripts/`。M1 新增的包（`ingest`/`retrieve`/`qa`/`schedule`）在建目录时同步补文档，不提前建空目录。
+所有有代码的目录都带齐三份文档：`backend/`、`backend/app/`、`backend/app/api/`、`backend/app/core/`、`backend/app/store/`、`backend/app/ingest/`、`backend/app/retrieve/`、`backend/app/qa/`、`backend/eval/`、`backend/tests/`、`frontend/`、`infra/`、`eval/`、`models/`、`scripts/`。M2 要建的包（`schedule`、`worker`）在目录出现时同步补文档，不提前建空目录。
 
 ## 快速开始
 
@@ -70,11 +70,11 @@ open http://127.0.0.1:5173                 # 首次进入初始化页：建家�
 make db-up && make migrate                 # 只起数据库并建表
 make dev                                   # uvicorn :8000，热重载
 cd frontend && npm install && npm run dev  # vite :5173，/api 代理到 8000
-make test                                  # 21 个用例（集成测试需要 db-up）
+make test                                  # 55 个用例（集成测试需要 db-up）
 ```
 
 端口：web 5173、api 8000、postgres 55432（都绑 `127.0.0.1`）。`make up` 后 api 容器自己跑 `alembic upgrade head`，不用手工迁移。
 
-M0 能做的：建家庭、登录 / 登出、增删改查家庭成员（软删除需输入姓名确认）、按角色隔离（member 角色只看绑定给自己的成员）。还不能上传文档——那是 M1。
+M1 能做的：建家庭、登录 / 登出、成员 CRUD（软删除需输入姓名确认）、按角色隔离；导入 PDF（同步解析、sha256 去重）、自动抽指标并标「待确认」、逐项校正或一键确认；问数值、问建议，答案带句末引用，点引用回原文那一页并高亮；急症、诊断、用药、法律、第三方五类问题直接拒答。暂不支持：扫描件 OCR、语义检索、多轮对话、提醒。
 
 最小可用闭环（M1）：导入一份体检 PDF → 待确认结构化结果 → 提问 "这次有哪些指标异常" → 点引用回到原页高亮。

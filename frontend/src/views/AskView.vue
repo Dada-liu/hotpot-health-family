@@ -1,0 +1,280 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
+import { ApiError, request } from "@/api/client";
+import { askQuestion } from "@/api/qa";
+import type { AskAnswer, Citation, Member } from "@/api/types";
+import EmptyState from "@/components/EmptyState.vue";
+
+const router = useRouter();
+
+const members = ref<Member[]>([]);
+const memberId = ref("");
+const loadingMembers = ref(true);
+const loadError = ref("");
+
+const question = ref("");
+const asking = ref(false);
+const askError = ref("");
+const answer = ref<AskAnswer | null>(null);
+const activeHandle = ref<string | null>(null);
+
+const SUGGESTIONS = ["最近一次总胆固醇是多少？", "血糖有没有偏高？", "医生对饮食有什么建议？"];
+
+const currentMember = computed(() => members.value.find((item) => item.id === memberId.value));
+
+type Segment = { type: "text"; value: string } | { type: "cite"; handle: string; index: number };
+
+const segments = computed<Segment[]>(() => {
+  const text = answer.value?.answer ?? "";
+  const list: Segment[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(/\[S(\d+)\]/g)) {
+    const start = match.index ?? 0;
+    if (start > cursor) list.push({ type: "text", value: text.slice(cursor, start) });
+    list.push({ type: "cite", handle: `S${match[1]}`, index: Number(match[1]) });
+    cursor = start + match[0].length;
+  }
+  if (cursor < text.length) list.push({ type: "text", value: text.slice(cursor) });
+  return list;
+});
+
+const citations = computed(() => answer.value?.citations ?? []);
+const isRefusal = computed(() => Boolean(answer.value?.risk && answer.value.risk !== "none"));
+const isEmergency = computed(() => answer.value?.risk === "emergency");
+const isNoAnswer = computed(() => answer.value?.intent === "no_answer");
+
+async function loadMembers() {
+  loadingMembers.value = true;
+  loadError.value = "";
+  try {
+    members.value = await request<Member[]>("/members");
+    if (!memberId.value && members.value.length > 0) {
+      memberId.value = members.value[0].id;
+    }
+  } catch (err) {
+    loadError.value = err instanceof ApiError ? err.message : "成员加载失败，请稍后重试";
+  } finally {
+    loadingMembers.value = false;
+  }
+}
+
+function switchMember(id: string) {
+  if (id === memberId.value) return;
+  memberId.value = id;
+  answer.value = null;
+  askError.value = "";
+  activeHandle.value = null;
+}
+
+async function submit() {
+  const text = question.value.trim();
+  if (!text || !memberId.value) return;
+  asking.value = true;
+  askError.value = "";
+  activeHandle.value = null;
+  try {
+    answer.value = await askQuestion(memberId.value, text);
+  } catch (err) {
+    answer.value = null;
+    askError.value =
+      err instanceof ApiError ? err.message : "提问失败，检查网络后再试一次";
+  } finally {
+    asking.value = false;
+  }
+}
+
+function useSuggestion(text: string) {
+  question.value = text;
+  void submit();
+}
+
+function pickCitation(item: Citation) {
+  activeHandle.value = item.handle;
+  document
+    .querySelector(`[data-citation="${item.handle}"]`)
+    ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function pickByHandle(handle: string) {
+  const item = citations.value.find((entry) => entry.handle === handle);
+  if (item) pickCitation(item);
+}
+
+function openSource(item: Citation) {
+  const query: Record<string, string> = {};
+  if (item.page_no) query.page = String(item.page_no);
+  if (item.bbox) query.bbox = item.bbox.join(",");
+  router.push({ name: "document-detail", params: { id: item.document_id }, query });
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    void submit();
+  }
+}
+
+onMounted(loadMembers);
+</script>
+
+<template>
+  <section>
+    <div class="page-head">
+      <div>
+        <h1>问答</h1>
+        <p class="page-head__desc">
+          回答只基于已导入的报告，每句都标出来源；拿不准时会直说没有依据。
+        </p>
+      </div>
+    </div>
+
+    <div v-if="loadError" class="alert alert--error" role="alert">
+      <span class="alert__icon" aria-hidden="true">!</span>
+      <div class="alert__body">{{ loadError }}</div>
+      <button class="btn btn--sm alert__action" type="button" @click="loadMembers">重试</button>
+    </div>
+
+    <div class="member-switch" role="group" aria-label="选择提问对象">
+      <button
+        v-for="item in members"
+        :key="item.id"
+        class="member-chip"
+        :class="{ 'is-active': item.id === memberId }"
+        type="button"
+        @click="switchMember(item.id)"
+      >
+        {{ item.name }}
+      </button>
+    </div>
+
+    <div class="ask-layout">
+      <div class="ask-main">
+        <form class="card ask-form" @submit.prevent="submit">
+          <label class="field__label" for="ask-input">
+            想问{{ currentMember ? `「${currentMember.name}」` : "" }}什么
+          </label>
+          <textarea
+            id="ask-input"
+            v-model="question"
+            class="input ask-input"
+            rows="3"
+            maxlength="500"
+            placeholder="例如：最近一次肌酐是多少？报告里对饮食有什么建议？"
+            :disabled="asking || members.length === 0"
+            @keydown="onKeydown"
+          ></textarea>
+          <div class="ask-form__foot">
+            <span class="ask-form__hint">Enter 发送，Shift + Enter 换行</span>
+            <button
+              class="btn btn--primary"
+              type="submit"
+              :disabled="asking || question.trim().length === 0 || members.length === 0"
+            >
+              {{ asking ? "检索中…" : "提问" }}
+            </button>
+          </div>
+        </form>
+
+        <div v-if="askError" class="alert alert--error alert--spaced" role="alert">
+          <span class="alert__icon" aria-hidden="true">!</span>
+          <div class="alert__body">{{ askError }}</div>
+        </div>
+
+        <div v-if="asking" class="card ask-loading" aria-busy="true">正在翻档案与原文…</div>
+
+        <article v-else-if="answer" class="card answer-card">
+          <div v-if="isEmergency" class="alert alert--danger alert--spaced" role="alert">
+            <span class="alert__icon" aria-hidden="true">!</span>
+            <div class="alert__body">
+              先处理紧急情况：下面的用药与检查问题，等就医后再回来查。
+            </div>
+          </div>
+
+          <p class="answer-label">
+            {{ isRefusal ? "这些问题需要医生判断" : isNoAnswer ? "档案里没有找到" : "回答" }}
+          </p>
+          <p class="answer-text">
+            <template v-for="(segment, index) in segments" :key="index">
+              <span v-if="segment.type === 'text'">{{ segment.value }}</span>
+              <button
+                v-else
+                class="cite-chip"
+                :class="{ 'is-active': segment.handle === activeHandle }"
+                type="button"
+                :aria-label="`引用 ${segment.index}，共 ${citations.length} 条`"
+                @click="pickByHandle(segment.handle)"
+              >
+                [{{ segment.index }}]
+              </button>
+            </template>
+          </p>
+
+          <p v-if="answer.note" class="answer-note">{{ answer.note }}</p>
+
+          <div v-if="isNoAnswer" class="answer-actions">
+            <button class="btn" type="button" @click="question = ''">换个问法</button>
+            <RouterLink class="btn btn--primary" :to="{ name: 'documents' }">
+              去导入相关报告
+            </RouterLink>
+          </div>
+
+          <p v-if="answer.degraded && !isRefusal" class="answer-disclaimer">
+            {{ answer.latency_ms }} ms · 当前版本用字面检索与规则抽取，尚未接入向量模型与重排。
+          </p>
+        </article>
+
+        <EmptyState
+          v-else
+          title="从一个具体问题开始"
+          description="问指标数值、问报告结论、问医生写了什么。问题越具体，引用越准。"
+        >
+          <div class="suggestion-row">
+            <button
+              v-for="text in SUGGESTIONS"
+              :key="text"
+              class="suggestion"
+              type="button"
+              :disabled="members.length === 0"
+              @click="useSuggestion(text)"
+            >
+              {{ text }}
+            </button>
+          </div>
+        </EmptyState>
+      </div>
+
+      <aside class="card evidence-panel" aria-label="引用来源">
+        <div class="evidence-panel__head">
+          <h2>来源</h2>
+          <span class="result-panel__count">{{ citations.length }}</span>
+        </div>
+
+        <p v-if="citations.length === 0" class="result-panel__empty">
+          {{ isRefusal ? "拒答不引用档案原文。" : "这条回答没有引用来源。" }}
+        </p>
+
+        <ol v-else class="evidence-list">
+          <li
+            v-for="item in citations"
+            :key="item.handle"
+            class="evidence-item"
+            :class="{ 'is-active': item.handle === activeHandle }"
+            :data-citation="item.handle"
+          >
+            <button class="evidence-item__hit" type="button" @click="pickCitation(item)">
+              <span class="evidence-item__title">
+                [{{ item.handle.replace("S", "") }}] {{ item.title }}
+                <template v-if="item.page_no"> · 第 {{ item.page_no }} 页</template>
+              </span>
+              <span class="evidence-item__snippet">{{ item.snippet }}</span>
+            </button>
+            <button class="btn btn--ghost btn--sm" type="button" @click="openSource(item)">
+              打开原文
+            </button>
+          </li>
+        </ol>
+      </aside>
+    </div>
+  </section>
+</template>

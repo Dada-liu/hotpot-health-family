@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -16,7 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 JSONType = JSONB().with_variant(JSON(), "sqlite")
@@ -70,3 +73,161 @@ class Member(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ---------- M1：文档、页面、块、块索引、指标 ----------
+
+
+class Document(Base):
+    __tablename__ = "document"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    household_id: Mapped[str] = mapped_column(
+        ForeignKey("household.id", ondelete="CASCADE"), nullable=False
+    )
+    member_id: Mapped[str] = mapped_column(
+        ForeignKey("member.id", ondelete="CASCADE"), nullable=False
+    )
+    doc_type: Mapped[str] = mapped_column(String(32), nullable=False, default="other")
+    org: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    doc_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="uploaded")
+    review_status: Mapped[str] = mapped_column(String(16), nullable=False, default="none")
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    mime: Mapped[str] = mapped_column(String(64), nullable=False)
+    file_path: Mapped[str] = mapped_column(Text, nullable=False)
+    file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    parser: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    parser_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    document_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    classify_conf: Mapped[float | None] = mapped_column(Float, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    uploaded_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DocumentPage(Base):
+    __tablename__ = "document_page"
+
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("document.id", ondelete="CASCADE"), primary_key=True
+    )
+    page_no: Mapped[int] = mapped_column(Integer, primary_key=True)
+    width_pt: Mapped[float] = mapped_column(Float, nullable=False)
+    height_pt: Mapped[float] = mapped_column(Float, nullable=False)
+    route: Mapped[str] = mapped_column(String(8), nullable=False, default="text")
+    text: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class Block(Base):
+    __tablename__ = "block"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("document.id", ondelete="CASCADE"), nullable=False
+    )
+    page_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    block_type: Mapped[str] = mapped_column(String(16), nullable=False, default="paragraph")
+    bbox: Mapped[list[float]] = mapped_column(ARRAY(Float), nullable=False)
+    text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    table_data: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
+    conf: Mapped[float] = mapped_column(Float, nullable=False, default=0.99)
+    reading_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class ChunkParent(Base):
+    __tablename__ = "chunk_parent"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    household_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    member_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("document.id", ondelete="CASCADE"), nullable=False
+    )
+    page_from: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    page_to: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    heading_path: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    token_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_current: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Chunk(Base):
+    __tablename__ = "chunk"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    parent_id: Mapped[str] = mapped_column(
+        ForeignKey("chunk_parent.id", ondelete="CASCADE"), nullable=False
+    )
+    household_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    member_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("document.id", ondelete="CASCADE"), nullable=False
+    )
+    document_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    doc_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    doc_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    org: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    page_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    bbox: Mapped[list[float] | None] = mapped_column(ARRAY(Float), nullable=True)
+    char_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    char_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    heading_path: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    dense: Mapped[list[float] | None] = mapped_column(Vector(1024), nullable=True)
+    chunk_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    is_current: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    model_rev: Mapped[str] = mapped_column(String(64), nullable=False, default="none")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Analyte(Base):
+    __tablename__ = "analyte"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    name_cn: Mapped[str] = mapped_column(String(80), nullable=False)
+    aliases: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)
+    default_unit: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    ref_low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ref_high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class LabResult(Base):
+    __tablename__ = "lab_result"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    household_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    member_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("document.id", ondelete="CASCADE"), nullable=False
+    )
+    page_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    bbox: Mapped[list[float] | None] = mapped_column(ARRAY(Float), nullable=True)
+    analyte_id: Mapped[str | None] = mapped_column(ForeignKey("analyte.id"), nullable=True)
+    analyte_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    value_text: Mapped[str] = mapped_column(String(64), nullable=False)
+    value_num: Mapped[float | None] = mapped_column(Float, nullable=True)
+    unit: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    ref_low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ref_high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    flag: Mapped[str] = mapped_column(String(8), nullable=False, default="unknown")
+    measured_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.5)
+    review_status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    source_text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

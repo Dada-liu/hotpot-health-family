@@ -1,6 +1,9 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { useSessionStore } from "@/stores/session";
 import LoginView from "@/views/LoginView.vue";
+import AskView from "@/views/AskView.vue";
+import DocumentDetailView from "@/views/DocumentDetailView.vue";
+import DocumentsView from "@/views/DocumentsView.vue";
 import MembersView from "@/views/MembersView.vue";
 
 const router = createRouter({
@@ -8,6 +11,9 @@ const router = createRouter({
   routes: [
     { path: "/login", name: "login", component: LoginView, meta: { public: true } },
     { path: "/", name: "members", component: MembersView },
+    { path: "/documents", name: "documents", component: DocumentsView },
+    { path: "/documents/:id", name: "document-detail", component: DocumentDetailView, props: true },
+    { path: "/ask", name: "ask", component: AskView },
   ],
 });
 

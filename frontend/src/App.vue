@@ -8,7 +8,13 @@ const route = useRoute();
 const router = useRouter();
 
 const isPublic = computed(() => Boolean(route.meta.public));
-const where = computed(() => (route.name === "members" ? "家庭成员" : ""));
+const TITLES: Record<string, string> = {
+  members: "家庭成员",
+  documents: "文档库",
+  "document-detail": "报告原文",
+  ask: "问答",
+};
+const where = computed(() => TITLES[String(route.name ?? "")] ?? "");
 
 async function logout() {
   await session.logout();
@@ -31,16 +37,22 @@ async function logout() {
           <span class="nav__dot" aria-hidden="true"></span>
           家庭成员
         </RouterLink>
-        <span class="nav__item is-disabled" aria-disabled="true">
+        <RouterLink
+          class="nav__item"
+          :class="{ 'is-active': route.name === 'documents' || route.name === 'document-detail' }"
+          to="/documents"
+        >
           <span class="nav__dot" aria-hidden="true"></span>
           文档库
-          <span class="nav__soon">M1</span>
-        </span>
-        <span class="nav__item is-disabled" aria-disabled="true">
+        </RouterLink>
+        <RouterLink
+          class="nav__item"
+          :class="{ 'is-active': route.name === 'ask' }"
+          to="/ask"
+        >
           <span class="nav__dot" aria-hidden="true"></span>
           问答
-          <span class="nav__soon">M1</span>
-        </span>
+        </RouterLink>
         <span class="nav__item is-disabled" aria-disabled="true">
           <span class="nav__dot" aria-hidden="true"></span>
           提醒
