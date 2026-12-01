@@ -28,10 +28,11 @@
 | [docs/08-evaluation.md](docs/08-evaluation.md)                 | 50 条评测集怎么造、指标怎么算、门禁多少     |
 | [docs/09-security-privacy.md](docs/09-security-privacy.md)     | 医疗健康数据的合规、加密、权限、删除        |
 | [docs/10-implementation.md](docs/10-implementation.md)         | 目录结构、里程碑、测试、部署、风险         |
+| [docs/11-frontend-guidelines.md](docs/11-frontend-guidelines.md) | 界面准则：布局、token、组件、交互、无障碍验收 |
 
 阅读顺序建议：01 → 02 → 03 → 05 → 06，其余按需。
 
-按交付类型分：**产品文档** = 01 + 02；**架构文档** = 03 + 04 + 05 + 06 + 07 + 08 + 09；**实施文档** = 10。
+按交付类型分：**产品文档** = 01 + 02；**架构文档** = 03 + 04 + 05 + 06 + 07 + 08 + 09；**界面准则** = 11；**实施文档** = 10。
 
 ## 五个已定的核心决策
 

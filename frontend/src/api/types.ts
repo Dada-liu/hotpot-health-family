@@ -10,6 +10,17 @@ export interface Member {
   created_at: string;
 }
 
+/** 新建成员的请求体（POST /api/members）。 */
+export interface MemberCreate {
+  name: string;
+  relation: string;
+  sex: Member["sex"];
+  birth_date: string | null;
+  aliases: string[];
+  is_minor: boolean;
+  note: string | null;
+}
+
 export interface User {
   id: string;
   household_id: string;

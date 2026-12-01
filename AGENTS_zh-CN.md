@@ -10,7 +10,8 @@
 2. `docs/01-requirements.md` —— 范围、功能需求 FR-01..FR-20、非功能指标、验收标准。
 3. `docs/02-community-research.md` —— 开源生态已经解决了什么，本设计借用了哪些结论。
 4. `docs/03-architecture.md` 与 `docs/06-data-model-and-api.md` —— 不能破坏的契约。
-5. 你要改的目录的 `README.md` 与 `AGENTS.md`。每个目录都有这两份。
+5. 动界面之前读 `docs/11-frontend-guidelines.md` —— 布局、token、交互、无障碍验收清单。
+6. 你要改的目录的 `README.md` 与 `AGENTS.md`。每个目录都有这两份。
 
 代码与文档冲突时，以文档中的契约为目标：先改文档，再改代码和测试。
 

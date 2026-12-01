@@ -120,6 +120,7 @@ M0 已建：`backend/`、`backend/app/`、`backend/app/api/`、`backend/app/core
 - **M0 未引入 Element Plus**：两个页面用原生 CSS，省掉一个依赖与主题适配。M1 做文档查看器时再引，届时要统一间距与字号 token，别两套样式并存。
 - **Node 22 而非 20 LTS**：本机 22，Vite 5 支持。
 - **pg_jieba 未进 M0 镜像**：`init.sql` 检测到扩展缺失只 NOTICE 跳过；`infra/postgres/Dockerfile` 提供编译版，M1 做中文全文检索时切换。
+- **前端在 M0 末按新准则重做了一遍**：社区调研后新增 [11-frontend-guidelines.md](11-frontend-guidelines.md)，据此把前端从"顶部栏 + 表格"改成"侧栏 Shell + 成员卡 + 原生 dialog"，并把 `window.prompt` 换成带确认词的对话框。改动只在样式与交互层，接口与类型未变，21 个后端测试不受影响。
 
 退出条件复核：`make db-up && make migrate && make test` 全绿（21 passed），`/api/docs` 可打开，`/healthz` 返回 `{"status":"ok","db":"ok"}`，`npm run build` 通过（110 kB JS / 43 kB gzip）。`make up` 已实测：api/web 镜像构建成功，三个容器 healthy，经 nginx 走通 bootstrap → me → 建成员 → 列表 → 登出；迁移在一次性库上跑通 upgrade → downgrade base → upgrade。CI 尚未在 GitHub 上实跑。
 

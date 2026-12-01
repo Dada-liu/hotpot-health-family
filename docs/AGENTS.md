@@ -8,6 +8,7 @@ This directory is the contract layer. Code will be written against it; nothing h
 - `02-community-research.md`: an append-only research record. Conclusions may be superseded; the original reasoning stays.
 - `03`..`09`: contracts (architecture, pipeline, retrieval/QA, data model, scheduling, evaluation, security).
 - `10-implementation.md`: the plan. It may change freely; contracts may not.
+- `11-frontend-guidelines.md`: the UI contract. Changing a token or a component rule means changing `frontend/src/styles.css` in the same change, and the accessibility checklist must still pass.
 
 # Rules for editing
 

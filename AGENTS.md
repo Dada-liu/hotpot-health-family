@@ -10,7 +10,8 @@ The user is a household record keeper, not a clinician. Treat every design decis
 2. `docs/01-requirements.md` — scope, functional requirements FR-01..FR-20, non-functional targets, acceptance criteria.
 3. `docs/02-community-research.md` — what the open-source ecosystem already solved, and which conclusions this design borrowed.
 4. `docs/03-architecture.md` and `docs/06-data-model-and-api.md` — the contracts you must not break.
-5. The `README.md` and `AGENTS.md` of the directory you are about to change. Every directory has both.
+5. `docs/11-frontend-guidelines.md` before any UI change — layout, tokens, interaction, accessibility checklist.
+6. The `README.md` and `AGENTS.md` of the directory you are about to change. Every directory has both.
 
 If code and docs disagree, the documented contract is the target. Change the doc first, then the code and its tests.
 
