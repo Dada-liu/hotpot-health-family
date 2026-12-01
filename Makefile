@@ -1,0 +1,79 @@
+.PHONY: help venv env dev test lint typecheck fmt migrate revision db-up db-down up down logs eval-fast seed-dict backup clean
+
+PY := $(CURDIR)/.venv/bin/python
+PIP := $(CURDIR)/.venv/bin/pip
+PYTHON ?= $(shell command -v python3.12 2>/dev/null || command -v python3)
+BACKEND := backend
+COMPOSE := docker compose
+
+help:
+	@echo "make venv        创建虚拟环境并安装依赖"
+	@echo "make db-up       仅启动 PostgreSQL（127.0.0.1:55432）"
+	@echo "make migrate     执行 Alembic 迁移"
+	@echo "make dev         启动 API（:8000，热重载）"
+	@echo "make test        运行全部测试（无数据库时集成测试自动跳过）"
+	@echo "make lint/typecheck/fmt"
+	@echo "make up/down     起停全栈（api + web + db）"
+	@echo "make eval-fast   50 条评测的快速子集（M1 起可用）"
+
+venv:
+	$(PYTHON) -m venv .venv
+	$(PIP) install -U pip
+	$(PIP) install -e "$(BACKEND)[dev]"
+
+env:
+	@test -f .env || (cp .env.example .env && echo "已生成 .env，请修改 FHK_SECRET_KEY")
+	@test -f .env && echo ".env 就绪"
+
+dev: env
+	cd $(BACKEND) && $(PY) -m uvicorn app.main:app --reload --port 8000
+
+test:
+	cd $(BACKEND) && $(PY) -m pytest
+
+lint:
+	$(PY) -m ruff check $(BACKEND)
+
+fmt:
+	$(PY) -m ruff check --fix $(BACKEND)
+	$(PY) -m ruff format $(BACKEND)
+
+typecheck:
+	cd $(BACKEND) && $(PY) -m mypy app
+
+migrate: env
+	cd $(BACKEND) && $(PY) -m alembic upgrade head
+
+revision: env
+	@read -p "迁移说明: " msg; cd $(BACKEND) && $(PY) -m alembic revision -m "$$msg"
+
+db-up:
+	$(COMPOSE) up -d db
+	@echo "等待数据库就绪..."
+	@until $(COMPOSE) exec -T db pg_isready -U fhk -d fhk >/dev/null 2>&1; do sleep 1; done
+	@echo "PostgreSQL 就绪：127.0.0.1:55432"
+
+db-down:
+	$(COMPOSE) stop db
+
+up: env
+	$(COMPOSE) up -d --build
+	@echo "web: http://127.0.0.1:5173  api docs: http://127.0.0.1:8000/api/docs"
+
+down:
+	$(COMPOSE) down
+
+logs:
+	$(COMPOSE) logs -f --tail=100
+
+eval-fast:
+	@echo "M0：评测运行器尚未实现，50 条评测集见 eval/dataset/ 与 docs/08。"
+
+seed-dict:
+	@echo "M1 起启用：载入指标词典与 pg_jieba 配置。"
+
+backup:
+	./scripts/backup.sh
+
+clean:
+	rm -rf .venv frontend/node_modules frontend/dist .pytest_cache $(BACKEND)/.pytest_cache $(BACKEND)/.mypy_cache $(BACKEND)/.ruff_cache

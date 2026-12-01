@@ -1,0 +1,32 @@
+# docs/
+
+本目录是项目的**契约层**：产品范围、技术决策、数据结构、接口形状、验收口径。代码尚未开始，所有后续实现以这里为准。
+
+## 文档
+
+| 文件 | 内容 | 稳定性 |
+| --- | --- | --- |
+| [01-requirements.md](01-requirements.md) | 产品需求：角色、场景、FR-01..FR-20、NFR、版本范围、验收清单 | 会随产品迭代 |
+| [02-community-research.md](02-community-research.md) | 社区方案调研、对比结论、采纳/拒绝矩阵 | 归档，追加不改写 |
+| [03-architecture.md](03-architecture.md) | 架构原则、ADR、系统上下文、模块、部署、容量预算、失败模式 | 契约 |
+| [04-document-pipeline.md](04-document-pipeline.md) | 文档状态机、解析、结构化抽取、分块、质量门 | 契约 |
+| [05-retrieval-and-qa.md](05-retrieval-and-qa.md) | 意图分流、混合检索、重排、LangGraph 图、引用协议、拒答 | 契约 |
+| [06-data-model-and-api.md](06-data-model-and-api.md) | ER 图、DDL 要点、索引参数、REST/SSE 契约、错误码 | 契约 |
+| [07-scheduling.md](07-scheduling.md) | 提醒模型、RRULE 展开、轮询认领、幂等、agent 建议提醒 | 契约 |
+| [08-evaluation.md](08-evaluation.md) | 50 条评测集设计、指标定义、门禁阈值、报告格式 | 契约 |
+| [09-security-privacy.md](09-security-privacy.md) | 数据分级、PIPL 对应动作、权限、加密、审计、威胁模型 | 契约 |
+| [10-implementation.md](10-implementation.md) | 目录结构、依赖、里程碑、测试策略、CI、部署、风险 | 计划 |
+
+## 阅读顺序
+
+- 想了解"做什么"：01。
+- 想知道"为什么这么选"：02 → 03。
+- 要动手写代码：03 → 06 → 04/05/07 → 10。
+- 要判断"改坏了没有"：08。
+
+## 约定
+
+1. 契约文档（03..09）修改时必须写清"改了什么、影响哪些已实现部分、是否需要迁移"。
+2. 涉及表结构、接口、阈值的改动，先改这里，再改代码，最后补测试。
+3. 调研文档只追加，不重写历史结论；结论变化用"更新记录"小节说明。
+4. 所有外部结论都附来源链接，便于复核。

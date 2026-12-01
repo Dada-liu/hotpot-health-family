@@ -1,0 +1,309 @@
+# 实施计划
+
+状态：v0.1
+上游：[03-architecture.md](03-architecture.md)、[06-data-model-and-api.md](06-data-model-and-api.md)
+相关：[08-evaluation.md](08-evaluation.md)（门禁）、[09-security-privacy.md](09-security-privacy.md)（上线检查）
+
+## 1. 实施顺序的三个约束
+
+1. **契约先行**：M0 结束时，表结构、API、状态机、评测集骨架全部可评审。之后不再大改 schema。
+2. **先闭环再增强**：M1 只追"能导入、能问、能回原文"，不做趋势图、不做导出、不做分享。
+3. **每步可验收**：每个里程碑有明确的"退出条件"，不满足不开下一个。
+
+## 2. 目录结构
+
+```
+family-health-management/
+├── PRD.md                     # 用户输入，只读
+├── README.md  AGENTS.md  AGENTS_zh-CN.md
+├── Makefile
+├── docker-compose.yml
+├── .env.example
+├── docs/                      # 已存在，见 docs/README.md
+├── backend/
+│   ├── pyproject.toml
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── api/               # 路由：auth/members/documents/reviews/qa/reminders/settings
+│   │   ├── core/              # 配置、日志、安全、依赖注入、异常
+│   │   ├── store/             # ORM 模型、仓储、alembic/
+│   │   ├── ingest/            # classify / parsers / structure / chunk / index
+│   │   ├── retrieve/          # query_build / hybrid / rerank / assemble
+│   │   ├── qa/                # graph / nodes / prompts / citations / refusal
+│   │   ├── schedule/          # rrule / expand / dispatch / notify
+│   │   └── worker/            # 进程入口：job 轮询 + 提醒调度
+│   └── tests/
+│       ├── unit/
+│       ├── integration/       # 真 PG（compose 起）
+│       └── fixtures/          # 样本 PDF、解析黄金输出
+├── frontend/
+│   ├── package.json
+│   ├── src/
+│   │   ├── api/               # 由 OpenAPI 生成的类型 + 请求封装
+│   │   ├── components/        # PdfViewer、EvidencePanel、LabTable、TrendChart、ReminderCard
+│   │   ├── views/             # Home、Members、MemberDetail、Documents、Review、QA、Reminders、Settings
+│   │   ├── stores/            # Pinia：session、members、qa、notifications
+│   │   └── styles/
+│   └── tests/
+├── models/
+│   ├── embed/                 # FastAPI + FlagEmbedding，/embed
+│   └── rerank/                # FastAPI + FlagEmbedding，/rerank
+├── infra/
+│   ├── postgres/              # init.sql（扩展、text search config、词典）
+│   ├── nginx/                 # 静态托管 + /api 反代
+│   └── docker/                # 各服务 Dockerfile
+├── eval/
+│   ├── dataset/               # qa_v0.jsonl、refusal_v1.jsonl
+│   ├── baseline/              # 基线报告
+│   ├── reports/               # 每次运行输出
+│   └── runner.py
+├── scripts/                   # backup.sh、restore_check.sh、seed_demo.py
+└── data/                      # gitignore：files/ derived/ backups/
+```
+
+### 2.1 每个目录的 README / AGENTS 写什么
+
+PRD 第 3 条要求"每个文件夹"都有说明。执行口径：**M0 只给已存在代码的目录写 README/AGENTS**，`backend/app/ingest|retrieve|qa|schedule`、`models/embed|rerank|ocr`、`eval/runner` 等在 M1 落地前不建空目录——空目录在 git 里不存在，写了文档也没有对应代码可读。每个目录创建时先写 README/AGENTS 再写代码。
+
+M0 已建：`backend/`、`backend/app/`、`backend/app/api/`、`backend/app/core/`、`backend/app/store/`、`backend/tests/`、`frontend/`、`infra/`、`eval/`、`models/`、`scripts/`，每个含 `README.md`（中文）、`AGENTS.md`（英文）、`AGENTS_zh-CN.md`（中文备份）。父层只概述直接子目录。
+
+| 目录 | README.md 重点 | AGENTS.md 重点 |
+| --- | --- | --- |
+| `backend/` | 三种进程（api/worker/迁移）、Python 版本、命令 | 依赖方向、禁止事项（不在 api 里加载模型） |
+| `backend/app/api/` | 路由清单与鉴权约定 | 新增端点必须同步 OpenAPI 与前端类型 |
+| `backend/app/store/` | 表与仓储函数 | 迁移规范、禁止 `create_all`、索引变更需评测 |
+| `backend/app/ingest/` | 五阶段流水线与幂等键 | 解析器接口契约、fixture 要求 |
+| `backend/app/retrieve/` | 三路召回与参数 | 改参数必须跑 eval-fast |
+| `backend/app/qa/` | 图结构与节点职责 | 提示词英文、拒答模板冻结、引用必须校验 |
+| `backend/app/schedule/` | 规则/occurrence/delivery | 假时钟测试、幂等约束 |
+| `frontend/` | 技术栈、页面地图、SSE 约定 | 状态四态（loading/empty/error/offline）、类型生成 |
+| `models/` | 两个模型服务的接口与显存要求 | 模型版本变更要重算向量、写 `model_rev` |
+| `infra/` | 服务、端口、卷、初始化脚本 | 改 compose 必须能 `make up` 一次起 |
+| `eval/` | 数据集版本、运行方式 | 题面只增不改，gold 变更走新版本 |
+| `scripts/` | 备份/恢复/演示数据 | 破坏性脚本必须带 `--yes` 与 dry-run |
+
+## 3. 依赖与版本
+
+| 层 | 依赖 | 版本策略 |
+| --- | --- | --- |
+| 运行时 | Python 3.12、Node 22 LTS | 锁定大版本；本地若为 3.14 需与 CI 双向验证 |
+| Web | FastAPI、uvicorn、pydantic v2、sse-starlette | 次版本内浮动 |
+| 数据 | SQLAlchemy 2.0、Alembic、psycopg 3、pgvector-python | 精确锁定 |
+| 编排 | langgraph、langgraph-checkpoint-postgres | 精确锁定（API 变动频繁） |
+| 解析 | PyMuPDF、Pillow、pikepdf、python-dateutil | 精确锁定 |
+| 前端 | Vue 3.5、Vite、TypeScript、Pinia、pdf.js、ECharts、Element Plus | 次版本内浮动 |
+| 模型 | FlagEmbedding、torch（CPU/GPU 两版镜像） | 镜像内锁定 |
+| 数据库 | PostgreSQL 16 + pgvector 0.8 + pg_jieba | 镜像标签固定 |
+
+不引入：Redis、Celery、Elasticsearch、LangChain 全量包（只装 langgraph 相关）、任何前端 UI 框架的全家桶。
+
+## 4. 里程碑
+
+### M0 骨架与契约（1 周）—— 已完成
+
+原计划与实交付对照：
+
+| 原计划 | 状态 | 说明 |
+| --- | --- | --- |
+| 仓库结构 + 每个目录 README/AGENTS | 完成 | 11 个目录各 3 份文档；空目录留给 M1 |
+| `compose` 起 db/api/web，`alembic upgrade head` 建表 | 完成 | db 用 `pgvector/pgvector:pg16`；api 镜像内先跑迁移再起 uvicorn；web 由 nginx 托管构建产物并反代 `/api` |
+| 登录、成员 CRUD、健康检查 | 完成 | 初始化家庭（仅零用户时）→ 登录（5 次失败锁 10 分钟）→ 登出；成员列表/新增/改/软删除（需姓名确认）；`/healthz` 含数据库探测 |
+| `/metrics` | 推迟到 M1 | M0 没有可观测的业务指标，Prometheus 端点等解析链路有吞吐后再加 |
+| OpenAPI 快照 + 前端类型生成脚本 | 降级 | 现由 `/api/openapi.json` 提供契约，前端类型手写；M1 引入 `openapi-typescript` 并加 CI diff |
+| `ingest` 空壳跑通状态机 | 推迟到 M1 | 流水线与表结构耦合（`document`/`chunk`/`lab_result`），空壳会先固化错误抽象 |
+| 3 份 PDF fixture | 推迟到 M1 | 目录与收录规则已写（`backend/tests/fixtures/README.md`），样本随解析器一起进 |
+| CI：lint、typecheck、unit、integration | 完成 | `.github/workflows/ci.yml` 三个 job：backend（ruff/mypy/pytest）、migration（upgrade→downgrade→upgrade）、web（vue-tsc+build） |
+
+实际技术栈偏差：
+
+- **Python 3.14 而非 3.12**：本机只有 3.14，已全部跑通；容器镜像固定 3.12。`pyproject.toml` 声明 `>=3.12`，两条路径都保留。风险点是 3.14 上第三方包的 wheel 覆盖，若 CI 用 3.12 而本地用 3.14，需保证两边都绿。
+- **M0 未引入 Element Plus**：两个页面用原生 CSS，省掉一个依赖与主题适配。M1 做文档查看器时再引，届时要统一间距与字号 token，别两套样式并存。
+- **Node 22 而非 20 LTS**：本机 22，Vite 5 支持。
+- **pg_jieba 未进 M0 镜像**：`init.sql` 检测到扩展缺失只 NOTICE 跳过；`infra/postgres/Dockerfile` 提供编译版，M1 做中文全文检索时切换。
+
+退出条件复核：`make db-up && make migrate && make test` 全绿（21 passed），`/api/docs` 可打开，`/healthz` 返回 `{"status":"ok","db":"ok"}`，`npm run build` 通过（110 kB JS / 43 kB gzip）。`make up` 的镜像构建属于发布前演练，见第 11 节。
+
+### M1 可用闭环（3 周）
+
+产出：
+
+- 上传 → 文本层解析 / OCR → 指标抽取 → 分块 → 嵌入 → 索引 → 待确认。
+- 原文查看器 + bbox 高亮。
+- 问答：narrative 路径（混合检索 + 重排 + 生成 + L1 引用校验）、structured 路径（趋势/异常/最新值）。
+- 拒答：五类模板 + 急症直达。
+- 手动提醒 + 站内通知。
+- 评测：20 条子集 + 全部拒答用例进 CI。
+
+退出条件：PRD 验收清单第 1-7、10 条通过；`eval-fast` 达 M1 门禁。
+
+### M2 好用（2-3 周）
+
+产出：
+
+- 指标趋势图、就诊时间线、费用汇总与发票对账。
+- 多轮与指代、成员切换清空证据。
+- agent 建议提醒（出院小结/门诊病历/处方）+ 冲突检测。
+- 浏览器通知、静默时段、错过汇总。
+- 引用 L2（span 定位）。
+- 50 条全量评测接入夜间任务。
+
+退出条件：M2 门禁全项达标；连续 3 天夜间评测无回退。
+
+### M3 打磨（2 周）
+
+产出：
+
+- 就诊材料导出（一页式 PDF）、整包导出（加密 zip）。
+- viewer 只读令牌、PWA。
+- 引用 L3（NLI 蕴含）、解析模板黑名单、性能调优。
+- 运维：备份/恢复脚本、升级手册。
+
+退出条件：09 文的部署检查清单全勾；M3 门禁达标。
+
+总计约 8-10 周（单人全职）。若只能业余投入，按 1.6 倍估算。
+
+## 5. 测试策略
+
+| 层 | 工具 | 范围 | 何时跑 |
+| --- | --- | --- | --- |
+| 单元 | pytest | RRULE 展开、区间解析、单位换算、RRF 融合、引用校验、金额计算 | 每次提交 |
+| 集成 | pytest + 真 PG（compose） | 上传→索引全链路、检索 SQL、并发认领提醒 | 每次提交 |
+| 黄金解析 | pytest + fixture | 5 份样本 PDF 的结构化输出逐字段比对 | 改 parser/extractor 时必跑 |
+| 契约 | OpenAPI diff + 前端 `vue-tsc` | 端点/字段变更 | 每次提交 |
+| 评测 | `eval/runner.py` | 检索/生成/拒答 | fast 每次，全量夜间 |
+| E2E | Playwright（可选） | 上传→确认→提问→点引用→建提醒 | 发布前 |
+
+测试数据纪律：
+
+- 只用合成或彻底脱敏的样本；真实报告不得进 git（`tests/fixtures/README.md` 写明来源与脱敏方式）。
+- 所有时间相关测试注入 `now()`，禁止 `sleep`。
+- 集成测试用独立 schema，跑完 truncate，不污染开发库。
+
+## 6. CI 流水线
+
+```
+push / PR
+ ├─ lint        ruff + eslint + prettier check
+ ├─ typecheck   mypy + vue-tsc
+ ├─ unit        pytest -m "not integration" + vitest
+ ├─ integration docker compose up db → alembic → pytest -m integration
+ ├─ eval-fast   20 条 + 拒答全集（无 LLM，mock judge）
+ └─ build       api/worker/web/embed/rerank 镜像
+nightly
+ ├─ eval-full   50 条 + LLM judge
+ ├─ pip-audit / npm audit
+ └─ 报告归档到 eval/reports/
+```
+
+合并要求：以上全绿 + 若触及检索/提示词，PR 描述里贴 `eval-fast` 前后对比。
+
+## 7. 配置
+
+`.env`（全部有默认值，示例文件只含占位符）：
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `FHK_DB_URL` | `postgresql+psycopg://fhk:fhk@db:5432/fhk` | 数据库 |
+| `FHK_DATA_DIR` | `./data` | 原件与缓存 |
+| `FHK_BIND` | `127.0.0.1` | 监听地址，改非回环强制 HTTPS |
+| `FHK_SECRET_KEY` | 无（必填） | 会话签名 |
+| `FHK_EMBED_URL` | `http://embed:8081` | 嵌入服务 |
+| `FHK_RERANK_URL` | `http://rerank:8082` | 重排服务 |
+| `FHK_OCR_URL` | `http://ocr:8083` | OCR（可空） |
+| `FHK_LLM_PROVIDER` | `none` | `none`/`ollama`/`openai_compatible` |
+| `FHK_LLM_BASE_URL` / `_MODEL` / `_KEY` | 空 | 云端需显式配置 |
+| `FHK_ALLOW_EXTERNAL` | `false` | 外部调用的总开关（默认关） |
+| `FHK_TIMEZONE` | `Asia/Shanghai` | 家庭时区 |
+| `FHK_LOG_LEVEL` | `INFO` | 日志级别 |
+
+配置读取集中在 `core/config.py`（pydantic-settings），禁止散落 `os.getenv`。
+
+## 8. 部署与运维
+
+### 8.1 首次部署
+
+```bash
+git clone ... && cd family-health-management
+cp .env.example .env && $EDITOR .env      # 必填 FHK_SECRET_KEY
+make up                                   # 拉镜像/构建
+make migrate
+make seed-dict                            # 载入指标词典与中文分词配置
+open http://127.0.0.1:5173               # 注册 owner
+```
+
+GPU 可选：`docker compose -f docker-compose.yml -f compose.gpu.yml up -d`，embed/rerank 走 CUDA 镜像。
+
+### 8.2 升级
+
+1. 备份（`make backup`，产出加密 dump + files 归档）。
+2. `git pull` → `make migrate` → `make up`（滚动重启 api/worker）。
+3. 若 `model_rev` 变化：`make reindex`（后台 job，重算向量，旧 chunk 标 superseded）。
+4. 验证：`/healthz`、抽 3 条评测题手测。
+
+### 8.3 备份与恢复
+
+- 每日 03:00 `pg_dump -Fc` + `rsync data/files`，`age` 加密后存 `data/backups/`。
+- 保留 7 日 + 4 周。
+- 每月一次恢复演练：`scripts/restore_check.sh` 在临时库导入，校验表行数、chunk 维度、任取一份文档能打开。
+
+### 8.4 监控
+
+单机看三个地方：`/metrics`（队列深度、失败率、P95）、`ingest_run`（解析质量）、设置页"安全概览"（登录、导出、外部开关）。
+
+## 9. 风险清单
+
+| 风险 | 概率 | 影响 | 应对 |
+| --- | --- | --- | --- |
+| 体检报告模板差异导致抽取准确率不达标 | 高 | 核心功能打折 | 词典 + 模板黑名单 + 待确认兜底；先覆盖 3 家医院再扩 |
+| 扫描件 OCR 质量差 | 中 | 结构化失败 | 只对文本层好的走自动入档，其余强制人工确认；提供"手动录入指标"入口 |
+| 本地 LLM 效果/速度不够 | 中 | 回答质量或延迟 | 支持云端可选；无 LLM 时降级为原文摘录（已设计） |
+| pgvector 过滤召回不足 | 中 | "有资料却说没有" | `iterative_scan` + 定向用例；仍不达标则评估 pg_search |
+| 范围蔓延（做成问诊/社交） | 高 | 法律与工期风险 | PRD 的"不做清单"作为评审硬约束 |
+| 单人开发工期 | 高 | 延期 | M1 严格砍到闭环；M2/M3 可按价值重排 |
+| 医疗责任 | 低但严重 | 法律风险 | 拒答模板、免责告知、"仅供参考"不等于免责（09 文） |
+| 真实数据进入仓库 | 中 | 隐私事故 | `.gitignore` + 提交前钩子 + fixture 审核 |
+
+## 10. 完成定义（DoD）
+
+一个功能"完成"需要同时满足：
+
+1. 代码实现 + 类型通过 + lint 通过。
+2. 有单元或集成测试，覆盖率不低于所在模块均值。
+3. 文档已更新（契约在 `docs/`，目录说明在对应 README/AGENTS）。
+4. 涉及检索/提示词/分块的，附 `eval-fast` 结果。
+5. UI 有 loading / empty / error / offline 四态。
+6. 错误有机器可读的 `error_code`，用户看到的是人话。
+7. 涉及敏感数据的，检查过日志无正文、无姓名。
+8. 能在干净环境用 `make up` 复现。
+
+## 11. 第一周的具体任务（可直接开工）
+
+| # | 任务 | 状态 | 备注 |
+| --- | --- | --- | --- |
+| 1 | 建目录与全部 README/AGENTS | 完成 | 11 个有代码的目录，每个 3 份；空目录留给 M1 |
+| 2 | `docker-compose.yml`：db、api、web | 完成 | api 容器启动时先 `alembic upgrade head` 再起 uvicorn；web 由 nginx 托管并反代 `/api` |
+| 3 | `infra/postgres/init.sql`：扩展、`fhk_test` | 部分 | `vector` 与测试库已建；`fhk_zh` 与 `analyte` 词典表等 M1 有中文检索需求时再加 |
+| 4 | Alembic 首个迁移 | 完成 | `0001_m0_init` 只含 household/app_user/member；document 等表随 M1 的解析链路一起进来，避免先固化错的字段 |
+| 5 | 登录 + 成员 CRUD + `/healthz` | 完成 | 含 CSRF、登录失败锁定、owner/member 越权隔离、软删除确认 |
+| 6 | CI 三个 job 跑通 | 完成（未实跑） | 文件已写：backend / migration / web；首次 push 后核对 |
+| 7 | 收 3 份脱敏样本 PDF 进 `tests/fixtures/` | 推迟 | 收录规则已写在 `backend/tests/fixtures/README.md`，样本随解析器一起进 |
+
+实际验收命令（本机已跑）：
+
+```bash
+make db-up && make migrate     # 0001_m0_init applied
+make test                      # 21 passed
+make lint typecheck            # ruff + mypy 干净
+make up                        # 三个容器起，api healthy
+curl 127.0.0.1:8000/healthz    # {"status":"ok","db":"ok"}
+open http://127.0.0.1:5173     # 首次进初始化页，建家庭后进成员页
+```
+
+### 11.1 M1 开工前必须处理的技术债
+
+1. **会话无法服务端吊销**：当前 SessionMiddleware 是签名的客户端 Cookie，登出只清浏览器侧，被复制的 Cookie 在过期前仍然有效。M1 引入 `session` 表或把 `user.session_epoch` 写进 Cookie 并校验，登出时自增。
+2. **`/metrics` 与结构化指标**：解析队列深度、检索 p95、拒答率。
+3. **OpenAPI → TS 类型**：加 `openapi-typescript` 生成 `src/api/schema.d.ts`，CI 里 diff 不一致就失败。
+4. **fixture**：3-5 份脱敏 PDF 与逐字段黄金输出。
+
+做完这一周，项目从"只有文档"变成"能登录、能建成员、能跑测试、能一键起栈"，后面每个里程碑都在这条骨架上加肉。

@@ -1,0 +1,12 @@
+"""路由聚合。新增领域路由在这里挂载，保证 OpenAPI 前缀稳定。"""
+
+from fastapi import APIRouter
+
+from app.api import auth, health, members
+
+api_router = APIRouter()
+api_router.include_router(auth.router)
+api_router.include_router(members.router)
+
+system_router = APIRouter()
+system_router.include_router(health.router)

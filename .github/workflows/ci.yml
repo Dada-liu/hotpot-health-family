@@ -1,0 +1,91 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FHK_SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+  FHK_TEST_DB_URL: postgresql+psycopg://fhk:fhk@127.0.0.1:55432/fhk_test
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: fhk
+          POSTGRES_PASSWORD: fhk
+          POSTGRES_DB: fhk_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U fhk -d fhk_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e "backend[dev]"
+      - name: Lint
+        run: ruff check backend
+      - name: Typecheck
+        run: cd backend && mypy app
+      - name: Test
+        run: cd backend && pytest -q
+
+  migration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: fhk
+          POSTGRES_PASSWORD: fhk
+          POSTGRES_DB: fhk_migrate
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U fhk -d fhk_migrate"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      FHK_DB_URL: postgresql+psycopg://fhk:fhk@127.0.0.1:55432/fhk_migrate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e "backend[dev]"
+      - name: Upgrade
+        run: cd backend && alembic upgrade head
+      - name: Downgrade (rollback contract)
+        run: cd backend && alembic downgrade base
+      - name: Upgrade again
+        run: cd backend && alembic upgrade head
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build

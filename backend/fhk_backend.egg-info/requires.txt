@@ -1,0 +1,16 @@
+fastapi<1,>=0.115
+uvicorn[standard]<1,>=0.32
+pydantic<3,>=2.9
+pydantic-settings<3,>=2.6
+sqlalchemy<3,>=2.0.36
+alembic<2,>=1.14
+psycopg[binary]<4,>=3.2
+argon2-cffi<26,>=23
+python-multipart<1,>=0.0.12
+itsdangerous<3,>=2.2
+
+[dev]
+pytest<9,>=8
+httpx<1,>=0.27
+ruff<1,>=0.8
+mypy<2,>=1.13
