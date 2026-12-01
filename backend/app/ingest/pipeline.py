@@ -9,13 +9,15 @@ from sqlalchemy.orm import Session
 from app.core.ids import new_id
 from app.ingest.analyte import AnalyteDict, extract_rows
 from app.ingest.chunker import build_chunks
-from app.ingest.pdf import cjk_ratio, classify, find_date, find_org, parse_pdf
+from app.ingest.pdf import ParsedPage, cjk_ratio, classify, find_date, find_org, parse_pdf
+from app.models.ollama import ModelUnavailable, get_client
 from app.store.models import Block, Chunk, ChunkParent, Document, DocumentPage, LabResult
 
 logger = logging.getLogger(__name__)
 
 PARSER = "pymupdf"
 PARSER_VERSION = "1.28"
+EMBED_BATCH = 32
 
 
 def ingest_document(db: Session, document: Document, data: bytes) -> Document:
@@ -105,9 +107,10 @@ def ingest_document(db: Session, document: Document, data: bytes) -> Document:
         db.flush()
 
         chunk_count = 0
+        pending_chunks: list[Chunk] = []
         for page in parsed.pages:
             for built in build_chunks(page):
-                db.add(
+                pending_chunks.append(
                     Chunk(
                         id=new_id("chk"),
                         parent_id=parent.id,
@@ -128,6 +131,25 @@ def ingest_document(db: Session, document: Document, data: bytes) -> Document:
                     )
                 )
                 chunk_count += 1
+
+        # 批量嵌入：失败可跳过（dense 留空走字面召回），不把整份文档搞失败
+        try:
+            embedder = get_client()
+            for start in range(0, len(pending_chunks), EMBED_BATCH):
+                batch = pending_chunks[start : start + EMBED_BATCH]
+                vectors = embedder.embed([chunk.text for chunk in batch], dims=1024)
+                for chunk, vector in zip(batch, vectors, strict=True):
+                    if len(vector) == 1024:
+                        chunk.dense = vector
+                        chunk.model_rev = embedder.embed_model_rev
+                    else:
+                        logger.warning(
+                            "embed dim mismatch doc=%s got=%s", document.id, len(vector)
+                        )
+        except ModelUnavailable:
+            logger.warning("embed unavailable doc=%s, chunks left dense=None", document.id)
+        for chunk in pending_chunks:
+            db.add(chunk)
 
         document.status = "indexed"
         document.error_code = None

@@ -306,6 +306,12 @@ M1.1 实装差异（迁移 `0002_m1_ingest`）：
 - `dense vector(1024)` 建了但只写 NULL，`model_rev` 固定 `"none"`；接 bge-m3 时再补回填任务与 HNSW 索引。
 - 代价：升级到向量检索需要一次新迁移补列与索引，旧数据要重新 embed；好处是当前镜像不用换、CI 不用装分词扩展。
 
+M3 实装差异（迁移 `0004_m3_vector_index`）：
+
+- HNSW 索引在本迁移补上：`chunk_dense_hnsw_idx USING hnsw (dense vector_cosine_ops) WITH (m=16, ef_construction=64)`；downgrade 删索引。只收 `dense IS NOT NULL` 的行，`model_rev="none"` 的旧 chunk 重跑 embed 后自动进入索引。
+- 嵌入模型是 `qwen3-embedding:0.6b`（1024 维，Ollama `/api/embed`），写入时 `model_rev` 记模型名。查询侧由 `retrieve/search.py` 在会话内 `SET LOCAL hnsw.ef_search = 80`；`iterative_scan` 未开——单家庭 chunk 量级在千级，过滤感知扫描测不出收益，20 万 chunk 规模（NFR-04）再按 docs/05 第 4.1 节开启。
+- `sparse` 与 `tsv` 两列仍不存在：`qwen3-embedding` 不出稀疏向量，pgvector 镜像仍无 pg_jieba。字面召回继续走 `pg_trgm`（`chunk_trgm_idx`）。
+
 说明：
 
 - `m=16 / ef_construction=64` 是 pgvector 的常用默认；单机 20 万行建索引在分钟级。

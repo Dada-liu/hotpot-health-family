@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     max_upload_mb: int = 25
     version: str = "0.1.0"
 
+    # ---- M3 模型位（默认值对准本机 Ollama，见 docs/05 降级矩阵）----
+    ollama_url: str = "http://127.0.0.1:11434"
+    embed_model: str = "qwen3-embedding:0.6b"
+    embed_timeout: float = 15.0
+    llm_model: str = "qwen2.5:14b-instruct-q4_K_M"
+    llm_timeout: float = 30.0
+
     @field_validator("secret_key")
     @classmethod
     def _secret_strong_enough(cls, value: str) -> str:
