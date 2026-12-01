@@ -218,6 +218,7 @@ class DocumentDetailOut(BaseModel):
 class AskIn(BaseModel):
     member_id: str = Field(min_length=1, max_length=64)
     question: str = Field(min_length=1, max_length=500)
+    conversation_id: str | None = Field(default=None, max_length=64)
 
 
 class CitationOut(BaseModel):
@@ -238,3 +239,120 @@ class AskOut(BaseModel):
     note: str | None
     degraded: bool
     latency_ms: int
+    conversation_id: str | None = None
+    context_note: str | None = None
+
+
+# ---------- M2：提醒 ----------
+
+ReminderKind = Literal["medication", "followup", "exam", "vaccine", "custom"]
+ReminderStatus = Literal["proposed", "active", "paused", "ended"]
+
+
+class ReminderIn(BaseModel):
+    member_id: str = Field(min_length=1, max_length=64)
+    kind: ReminderKind = "custom"
+    title: str = Field(min_length=1, max_length=120)
+    detail: str | None = Field(default=None, max_length=1000)
+    rrule: str = Field(min_length=5, max_length=300)
+    dtstart: datetime
+    timezone: str = Field(default="Asia/Shanghai", max_length=64)
+
+
+class ReminderPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    detail: str | None = Field(default=None, max_length=1000)
+    rrule: str | None = Field(default=None, min_length=5, max_length=300)
+    dtstart: datetime | None = None
+    status: Literal["active", "paused", "ended"] | None = None
+
+
+class ReminderOut(BaseModel):
+    id: str
+    member_id: str
+    kind: str
+    title: str
+    detail: str | None
+    rrule: str
+    dtstart: datetime
+    timezone: str
+    status: str
+    source: str
+    source_document_id: str | None
+    next_due: list[datetime]
+    created_at: datetime
+
+
+class NotificationOut(BaseModel):
+    occurrence_id: str
+    reminder_id: str
+    title: str
+    kind: str
+    member_id: str
+    member_name: str
+    due_at: datetime
+    status: str
+    read_at: datetime | None
+
+
+class OccurrenceActionIn(BaseModel):
+    action: Literal["done", "skip", "snooze"]
+    minutes: int = Field(default=60, ge=10, le=1440)
+
+
+class NotificationListOut(BaseModel):
+    unread: int
+    items: list[NotificationOut]
+
+
+# ---------- M2：健康概览 ----------
+
+
+class LatestValueOut(BaseModel):
+    analyte_id: str | None
+    analyte_name: str
+    value_text: str
+    value_num: float | None
+    unit: str | None
+    ref_low: float | None
+    ref_high: float | None
+    flag: str
+    measured_at: date | None
+    document_id: str
+    page_no: int
+
+
+class SeriesPointOut(BaseModel):
+    measured_at: date
+    value_num: float
+    value_text: str
+    flag: str
+    document_id: str
+
+
+class SeriesOut(BaseModel):
+    analyte_id: str
+    analyte_name: str
+    unit: str | None
+    ref_low: float | None
+    ref_high: float | None
+    points: list[SeriesPointOut]
+
+
+class TimelineItemOut(BaseModel):
+    document_id: str
+    doc_type: str
+    doc_date: date | None
+    org: str | None
+    status: str
+    review_status: str
+
+
+class MemberOverviewOut(BaseModel):
+    member_id: str
+    name: str
+    latest: list[LatestValueOut]
+    series: list[SeriesOut]
+    timeline: list[TimelineItemOut]
+    document_count: int
+    pending_count: int

@@ -9,10 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import can_access_member, current_user, get_accessible_member, require_owner
-from app.api.schemas import MemberIn, MemberOut, MemberPatch
+from app.api.schemas import MemberIn, MemberOut, MemberOverviewOut, MemberPatch
 from app.core.db import get_session
 from app.core.errors import AppError
 from app.core.ids import new_id
+from app.retrieve.overview import member_overview
 from app.store.models import AppUser, Member
 
 router = APIRouter(prefix="/members", tags=["members"])
@@ -98,3 +99,11 @@ def delete_member(
     member.deleted_at = datetime.now(UTC)
     db.commit()
     return Response(status_code=204)
+
+
+@router.get("/{member_id}/overview", response_model=MemberOverviewOut)
+def get_member_overview(
+    member: Member = Depends(get_accessible_member),
+    db: Session = Depends(get_session),
+) -> MemberOverviewOut:
+    return MemberOverviewOut(**member_overview(db, member))

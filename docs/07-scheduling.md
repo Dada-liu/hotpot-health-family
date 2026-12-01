@@ -209,6 +209,31 @@ RETURNING o.id, o.reminder_id, o.due_at;
 | 建议采纳率 | 评估 agent 抽取质量 |
 | 建议误报率（用户点"忽略"且理由是"识别错误"） | 高于 20% 需收紧阈值 |
 
+## 12. M2 实装差异
+
+本轮只实现"确定性可验收"的部分，其余如实登记：
+
+| 规格 | 实装 | 差异与代价 |
+| --- | --- | --- |
+| RRULE 存 RFC5545 + 独立 `timezone` | 完成 | 用 `dateutil.rrule` 解析；拒绝无 `COUNT/UNTIL` 的无限规则，`INTERVAL` 限 1–365，同一天 >4 次拒绝 |
+| 展开窗口 `now-1d ~ now+60d`，幂等 | 完成 | `UNIQUE(reminder_id,due_at)` + 先查已有再插；单次最多补 400 条 |
+| 常驻调度 / 认领 `FOR UPDATE SKIP LOCKED` | 未做 | 改为"读写接口触发 sweep"：`GET /notifications` 等入口先展开、再把 `due_at <= now` 的 pending 认领为 `sent` 并写 `delivery`。单机单用户场景够用，多实例并发下靠唯一约束兜底 |
+| 到期 6h 未处理 → missed | 完成 | sweep 里先标 `missed`，列表显示"已错过"，不做汇总卡片 |
+| 静默 22:30–07:00 | 未做 | 站内铃铛没有独立推送通道，静默等于漏看；等 Web Push 再启用 |
+| 完成 / 跳过 / 顺延 ≤3 次 | 部分 | 三个动作都实现；顺延没有次数上限（`occurrence` 无 `snooze_count`），先不拦 |
+| 规则修改只重算未来 pending | 完成 | 删除 `due_at >= now` 的 pending 后重新展开，历史与已完成不动 |
+| 浏览器通知（Web Push） | 未做 | 缺 VAPID / Service Worker / HTTPS；用顶部铃铛 60s 轮询替代 |
+| agent 建议提醒 + 冲突检测 | 未做 | 没有 LLM 读出院小结/处方；`source='agent'`、`status='proposed'` 与 `source_document_id/source_page` 字段已留 |
+
+测试覆盖（`tests/integration/test_reminders.py`）：
+
+- 建规则 → 展开出未来触发点 → 到点进通知流且未读数为 1；
+- 完成 / 顺延后未读数归零，顺延项状态为 `snoozed`；
+- 无 `COUNT` 的规则返回 `bad_rrule` 400；
+- 暂停后不再产生新投递。
+
+未覆盖：跨时区、夏令时、`BYDAY` 组合、missed 汇总——这些要么没有第二个时区，要么需要常驻调度才有意义。
+
 ## 11. 验收
 
 - 建"每天 7:30、共 14 天"，界面显示未来 5 次时间，与实际展开一致。

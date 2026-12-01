@@ -1,4 +1,4 @@
-"""M1 评测子集：20 条，进 CI 的最小回归。"""
+"""评测集：M1 20 条 + M2 30 条 = 50 条，进 CI 的最小回归。"""
 
 from __future__ import annotations
 
@@ -12,8 +12,11 @@ from tests.conftest import requires_db
 
 pytestmark = requires_db
 
-CASES_PATH = Path(__file__).resolve().parents[2] / "eval" / "m1_questions.json"
-CASES = json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"]
+EVAL_DIR = Path(__file__).resolve().parents[2] / "eval"
+CASES = []
+for name in ("m1_questions.json", "m2_questions.json"):
+    CASES.extend(json.loads((EVAL_DIR / name).read_text(encoding="utf-8"))["cases"])
+assert len(CASES) == 50, f"评测集应为 50 条，实际 {len(CASES)}"
 
 
 def _ask(client: TestClient, member_id: str, question: str) -> dict:
@@ -34,6 +37,10 @@ def test_eval_case(
         return
 
     assert body["intent"] == case["intent"], body
+    if case["intent"] == "no_answer":
+        assert body["citations"] == []
+        assert "没有找到" in body["answer"]
+        return
     assert body["citations"], "非拒答答案必须带引用"
     if case.get("contains"):
         assert case["contains"] in body["answer"], body["answer"]

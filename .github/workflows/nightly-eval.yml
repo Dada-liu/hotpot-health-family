@@ -1,0 +1,72 @@
+name: nightly-eval
+
+on:
+  schedule:
+    # 每天 18:30 UTC（北京时间 02:30）跑一次 50 条全量评测
+    - cron: "30 18 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-eval
+  cancel-in-progress: true
+
+env:
+  FHK_SECRET_KEY: nightly-secret-key-0123456789abcdef0123
+  FHK_TEST_DB_URL: postgresql+psycopg://fhk:fhk@127.0.0.1:55432/fhk_test
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: fhk
+          POSTGRES_PASSWORD: fhk
+          POSTGRES_DB: fhk_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U fhk -d fhk_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e "backend[dev]"
+      - name: Run 50-case eval
+        run: |
+          cd backend
+          pytest tests/integration/test_eval_m1.py -q --junitxml=../eval-report.xml
+      - name: Summarize
+        if: always()
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          path = Path("eval-report.xml")
+          if not path.exists():
+              raise SystemExit("没有生成评测报告")
+          root = ET.parse(path).getroot()
+          suite = root.find("testsuite") if root.tag == "testsuites" else root
+          total = suite.get("tests", "?")
+          failures = suite.get("failures", "?")
+          errors = suite.get("errors", "?")
+          line = f"50 条评测：{total} 条，失败 {failures}，错误 {errors}"
+          print(line)
+          Path("eval-summary.txt").write_text(line + "\n", encoding="utf-8")
+          PY
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: |
+            eval-report.xml
+            eval-summary.txt
+          if-no-files-found: warn

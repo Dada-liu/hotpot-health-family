@@ -586,6 +586,28 @@ data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 - `POST /api/qa/ask` 返回一次性 JSON（字段见 `AskOut`），**没有 SSE**；`risk` 为 null 表示正常回答，拒答时 `citations` 必为空。
 - 说话人/多轮：请求体里只有 `member_id` + `question`，没有会话 id 与历史；多轮与指代在 M2。
 
+### 4.2.2 M2 实装差异
+
+新增与调整的接口：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/members/{id}/overview` | 概览聚合：`latest[]`（每指标最新一次）、`series[]`（有数值的趋势点）、`timeline[]`（文档时间线）、`document_count`、`pending_count` |
+| GET | `/reminders?member_id=` | 规则列表，含 `next_due` 未来 3 次 |
+| POST | `/reminders` | 建规则；`rrule` 必须带 `COUNT` 或 `UNTIL`，同一天 ≤4 次 |
+| PATCH | `/reminders/{id}` | 改标题/备注/规则/状态；改规则只清未来 `pending` |
+| DELETE | `/reminders/{id}` | 连带 occurrence/delivery 级联删除 |
+| GET | `/notifications?unread_only=` | 已投递（`sent`/`missed`）的提醒流，按到点时间升序，附 `unread` |
+| POST | `/notifications/{id}/read` | 标记已读（幂等） |
+| POST | `/occurrences/{id}/action` | body `{action: done\|skip\|snooze, minutes}` |
+| POST | `/qa/ask` | 增加可选 `conversation_id`；响应增加 `conversation_id` 与 `context_note` |
+
+与 4.1 的差异：
+
+- 没有 `/conversations` 列表、`/reviews`、`/reviews/batch-confirm`、`/members/{id}/costs`、`/settings`、`/export`、`/metrics`；本轮只现实装了的路径。
+- `POST /occurrences/{id}/done|skip` 合成了一个 `/action`，顺延带 `minutes`（10–1440），避免四个几乎相同的端点。
+- 提醒的 sweep 不在请求外后台跑：`GET /notifications`、`GET/PATCH /reminders` 时先展开并认领到期项。没有 worker，也就没有"没人访问也准时投递"。
+
 ## 5. 一致性与并发
 
 | 场景 | 机制 |

@@ -5,6 +5,8 @@ Answer orchestration. Fixed order: guard → route → evidence → answer → c
 - `guard.py` short-circuits five risk classes in this order: emergency,
   diagnosis, medication, legal, third party. A hit returns canned text and no
   retrieval.
+- `dialog.py` owns conversations: create, validate `member_scope`, and
+  `resolve()` rewrites a pronoun-only question using the last six user messages.
 - `service.py` exposes `ask(db, member, question)`: structured when the question
   names an analyte with lab rows, otherwise lexical retrieval, otherwise
   `no_answer`.
@@ -23,6 +25,12 @@ Answer orchestration. Fixed order: guard → route → evidence → answer → c
 
 Handles are `S1`, `S2`, ... and must match `citations[i].handle` one to one. A
 citation may only reference a row or chunk actually retrieved in this request.
+
+## Multi-turn
+
+- A conversation belongs to one member; reusing it for another member is 404.
+- Rewrite only when the question names no analyte and contains a pronoun; report
+  the rewrite through `context_note`.
 
 ## Rules
 

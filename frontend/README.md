@@ -2,24 +2,32 @@
 
 Vue 3 + Vite + TypeScript + Pinia + Vue Router。UI 规则见 [docs/11-frontend-guidelines.md](../docs/11-frontend-guidelines.md)，本文件只讲结构。
 
-M1 五条路由：
+M2 七条路由：
 
 - `/login`：登录 / 首次初始化家庭，同一个页面的两种模式
 - `/`：成员列表、新增、删除（删除需输入姓名确认）
 - `/documents`：文档库，按成员筛选，导入 PDF，一行一份资料
 - `/documents/:id`：原文页图 + bbox 高亮，右侧指标可校正、可一键确认
-- `/ask`：问答，成员切换、答案内引用 chip、右侧来源面板
+- `/ask`：问答，成员切换（切成员即换会话）、指代提示、答案内引用 chip、右侧来源面板
+- `/members/:id`：成员健康概览，最新指标、趋势折线 + 参考带、文档时间线
+- `/reminders`：提醒，待处理列表（完成 / 1 小时后 / 跳过）、规则列表（暂停 / 恢复 / 删除）、新建对话框
 
 ```
 src/
 ├── api/          fetch 封装（自动带 X-CSRF-Token）、手写类型
-├── components/   AppDialog、EmptyState、MemberFormDialog、ConfirmDeleteDialog、ConfirmActionDialog、PageViewer
+├── components/   AppDialog、EmptyState、MemberFormDialog、ConfirmDeleteDialog、ConfirmActionDialog、PageViewer、TrendChart、ReminderFormDialog
 ├── stores/       session（restore / login / bootstrap / logout）
-├── utils/        年龄、性别、头像首字
-├── views/        LoginView、MembersView、DocumentsView、DocumentDetailView、AskView
+├── utils/        年龄、性别、头像首字、提醒文案（RRULE 说人话）
+├── views/        LoginView、MembersView、MemberDetailView、DocumentsView、DocumentDetailView、AskView、RemindersView
 ├── router.ts     路由守卫：未登录跳 /login
 └── styles.css    token + 基础组件 + App Shell
 ```
+
+## M2 的交互约定
+
+- 提醒只做站内：顶部铃铛 60 秒轮询 `GET /notifications`，未读同时显示在侧栏「提醒」上；页面内完成/顺延/跳过会广播 `fhk:reminders-changed`，铃铛立即刷新。
+- 趋势图是手写 SVG：按 `series` 的点算坐标，参考区间画成浅青色带；只有 ≥2 个点才渲染，单点只显示最新值，避免一条竖线被误读成趋势。
+- 多轮不做聊天记录列表：只保留 `conversation_id`，切成员或点「新对话」即清空；`context_note` 显示在答案上方，告诉用户这一轮在接哪一项。
 
 ## 视觉实现方式
 

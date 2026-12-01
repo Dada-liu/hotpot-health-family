@@ -156,6 +156,9 @@ onMounted(load);
           </p>
 
           <div class="member-card__foot">
+            <RouterLink class="btn btn--sm" :to="{ name: 'member-detail', params: { id: member.id } }">
+              查看档案
+            </RouterLink>
             <button
               v-if="session.isOwner"
               class="btn btn--quiet-danger"

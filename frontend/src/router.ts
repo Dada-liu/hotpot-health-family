@@ -4,16 +4,20 @@ import LoginView from "@/views/LoginView.vue";
 import AskView from "@/views/AskView.vue";
 import DocumentDetailView from "@/views/DocumentDetailView.vue";
 import DocumentsView from "@/views/DocumentsView.vue";
+import MemberDetailView from "@/views/MemberDetailView.vue";
 import MembersView from "@/views/MembersView.vue";
+import RemindersView from "@/views/RemindersView.vue";
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: "/login", name: "login", component: LoginView, meta: { public: true } },
     { path: "/", name: "members", component: MembersView },
+    { path: "/members/:id", name: "member-detail", component: MemberDetailView, props: true },
     { path: "/documents", name: "documents", component: DocumentsView },
     { path: "/documents/:id", name: "document-detail", component: DocumentDetailView, props: true },
     { path: "/ask", name: "ask", component: AskView },
+    { path: "/reminders", name: "reminders", component: RemindersView },
   ],
 });
 

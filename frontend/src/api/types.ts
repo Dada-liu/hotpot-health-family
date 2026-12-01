@@ -128,4 +128,106 @@ export interface AskAnswer {
   note: string | null;
   degraded: boolean;
   latency_ms: number;
+  conversation_id: string | null;
+  context_note: string | null;
+}
+
+/* ---------- M2：提醒 ---------- */
+
+export type ReminderKind = "medication" | "followup" | "exam" | "vaccine" | "custom";
+export type ReminderStatus = "proposed" | "active" | "paused" | "ended";
+
+export interface Reminder {
+  id: string;
+  member_id: string;
+  kind: ReminderKind;
+  title: string;
+  detail: string | null;
+  rrule: string;
+  dtstart: string;
+  timezone: string;
+  status: ReminderStatus;
+  source: "user" | "agent";
+  source_document_id: string | null;
+  next_due: string[];
+  created_at: string;
+}
+
+export interface ReminderCreate {
+  member_id: string;
+  kind: ReminderKind;
+  title: string;
+  detail: string | null;
+  rrule: string;
+  dtstart: string;
+  timezone: string;
+}
+
+export interface NotificationItem {
+  occurrence_id: string;
+  reminder_id: string;
+  title: string;
+  kind: ReminderKind;
+  member_id: string;
+  member_name: string;
+  due_at: string;
+  status: "pending" | "sent" | "done" | "skipped" | "snoozed" | "missed" | "failed";
+  read_at: string | null;
+}
+
+export interface NotificationFeed {
+  unread: number;
+  items: NotificationItem[];
+}
+
+/* ---------- M2：健康概览 ---------- */
+
+export interface LatestValue {
+  analyte_id: string | null;
+  analyte_name: string;
+  value_text: string;
+  value_num: number | null;
+  unit: string | null;
+  ref_low: number | null;
+  ref_high: number | null;
+  flag: "high" | "low" | "normal" | "unknown";
+  measured_at: string | null;
+  document_id: string;
+  page_no: number;
+}
+
+export interface SeriesPoint {
+  measured_at: string;
+  value_num: number;
+  value_text: string;
+  flag: "high" | "low" | "normal" | "unknown";
+  document_id: string;
+}
+
+export interface AnalyteSeries {
+  analyte_id: string;
+  analyte_name: string;
+  unit: string | null;
+  ref_low: number | null;
+  ref_high: number | null;
+  points: SeriesPoint[];
+}
+
+export interface TimelineItem {
+  document_id: string;
+  doc_type: string;
+  doc_date: string | null;
+  org: string | null;
+  status: string;
+  review_status: "none" | "pending" | "confirmed";
+}
+
+export interface MemberOverview {
+  member_id: string;
+  name: string;
+  latest: LatestValue[];
+  series: AnalyteSeries[];
+  timeline: TimelineItem[];
+  document_count: number;
+  pending_count: number;
 }

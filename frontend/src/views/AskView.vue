@@ -18,6 +18,7 @@ const asking = ref(false);
 const askError = ref("");
 const answer = ref<AskAnswer | null>(null);
 const activeHandle = ref<string | null>(null);
+const conversationId = ref<string | null>(null);
 
 const SUGGESTIONS = ["最近一次总胆固醇是多少？", "血糖有没有偏高？", "医生对饮食有什么建议？"];
 
@@ -65,6 +66,15 @@ function switchMember(id: string) {
   answer.value = null;
   askError.value = "";
   activeHandle.value = null;
+  conversationId.value = null;
+}
+
+function startOver() {
+  conversationId.value = null;
+  answer.value = null;
+  askError.value = "";
+  activeHandle.value = null;
+  question.value = "";
 }
 
 async function submit() {
@@ -74,7 +84,8 @@ async function submit() {
   askError.value = "";
   activeHandle.value = null;
   try {
-    answer.value = await askQuestion(memberId.value, text);
+    answer.value = await askQuestion(memberId.value, text, conversationId.value);
+    conversationId.value = answer.value.conversation_id;
   } catch (err) {
     answer.value = null;
     askError.value =
@@ -151,6 +162,12 @@ onMounted(loadMembers);
     <div class="ask-layout">
       <div class="ask-main">
         <form class="card ask-form" @submit.prevent="submit">
+          <div v-if="conversationId" class="ask-thread">
+            <span class="tiny">这条会接着上一轮理解，比如「它的参考范围呢」</span>
+            <button class="btn btn--ghost btn--sm" type="button" @click="startOver">
+              新对话
+            </button>
+          </div>
           <label class="field__label" for="ask-input">
             想问{{ currentMember ? `「${currentMember.name}」` : "" }}什么
           </label>
@@ -190,6 +207,10 @@ onMounted(loadMembers);
               先处理紧急情况：下面的用药与检查问题，等就医后再回来查。
             </div>
           </div>
+
+          <p v-if="answer.context_note" class="answer-context">
+            {{ answer.context_note }}
+          </p>
 
           <p class="answer-label">
             {{ isRefusal ? "这些问题需要医生判断" : isNoAnswer ? "档案里没有找到" : "回答" }}

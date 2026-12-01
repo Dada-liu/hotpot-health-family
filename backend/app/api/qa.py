@@ -1,4 +1,4 @@
-"""问答接口。M1.1 一次性返回 JSON；SSE 流式见 docs/06 第 4.3 节，M2 接入。"""
+"""问答接口。一次性返回 JSON；M2 起支持 conversation_id 做多轮指代。"""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import current_user, get_accessible_member
 from app.api.schemas import AskIn, AskOut, CitationOut
 from app.core.db import get_session
+from app.qa import dialog
 from app.qa.service import ask
 from app.store.models import AppUser
 
@@ -21,7 +22,30 @@ def ask_question(
     user: AppUser = Depends(current_user),
 ) -> AskOut:
     member = get_accessible_member(payload.member_id, db, user)
-    answer = ask(db, member, payload.question)
+
+    if payload.conversation_id:
+        conversation = dialog.load_conversation(db, payload.conversation_id, user.id, member.id)
+    else:
+        conversation = dialog.start_conversation(
+            db, user.household_id, user.id, member.id, payload.question
+        )
+
+    resolved = dialog.resolve(db, conversation, payload.question)
+    answer = ask(db, member, resolved.question)
+
+    dialog.record(
+        db,
+        conversation,
+        "user",
+        payload.question,
+        intent=answer.intent,
+        degraded=answer.degraded,
+        latency_ms=answer.latency_ms,
+    )
+    dialog.record(
+        db, conversation, "assistant", answer.answer, intent=answer.intent, degraded=answer.degraded
+    )
+
     return AskOut(
         intent=answer.intent,
         answer=answer.answer,
@@ -41,4 +65,6 @@ def ask_question(
         note=answer.note,
         degraded=answer.degraded,
         latency_ms=answer.latency_ms,
+        conversation_id=conversation.id,
+        context_note=resolved.context_note,
     )

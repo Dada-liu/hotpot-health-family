@@ -17,6 +17,7 @@ export const useSessionStore = defineStore("session", {
   getters: {
     isAuthed: (state) => state.user !== null,
     isOwner: (state) => state.user?.role === "owner",
+    isViewer: (state) => state.user?.role === "viewer",
   },
   actions: {
     async restore() {

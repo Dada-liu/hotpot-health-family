@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { ApiError, request } from "@/api/client";
 import { deleteDocument, listDocuments, uploadDocument } from "@/api/documents";
 import type { DocumentSummary, Member } from "@/api/types";
@@ -12,6 +12,7 @@ import { sizeText, statusOf, titleOf } from "@/utils/documents";
 
 const session = useSessionStore();
 const router = useRouter();
+const route = useRoute();
 
 const members = ref<Member[]>([]);
 const docs = ref<DocumentSummary[]>([]);
@@ -58,6 +59,10 @@ async function loadDocs() {
 async function boot() {
   try {
     await loadMembers();
+    const queryMember = String(route.query.member ?? "");
+    if (queryMember && members.value.some((item) => item.id === queryMember)) {
+      filterMember.value = queryMember;
+    }
     await loadDocs();
   } catch (err) {
     loadError.value = err instanceof ApiError ? err.message : "加载失败，请检查网络后重试";

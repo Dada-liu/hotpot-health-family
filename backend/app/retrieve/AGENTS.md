@@ -1,7 +1,10 @@
 # app/retrieve
 
-Retrieval layer. M1 is lexical-only: no embeddings, no reranker.
+Retrieval layer. M1 is lexical-only: no embeddings, no reranker. M2 adds an overview
+aggregation entry point.
 
+- `overview.py` aggregates latest values, numeric series and the document
+  timeline; only rejected lab rows are excluded.
 - `lexical_hits()` builds terms from analyte aliases, latin tokens and 2/3-grams,
   recalls with `ILIKE` OR, ranks by `similarity(text, question)` then doc date.
   The score only orders results; it never decides whether an answer exists.

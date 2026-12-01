@@ -1,6 +1,8 @@
 # app/retrieve/
 
-检索层。M1 只有字面召回，没有向量、没有重排。
+检索层。M1 只有字面召回，没有向量、没有重排；M2 加了一个概览聚合入口。
+
+`overview.py`：`member_overview(db, member)` 聚合每个指标的最新值、有数值的趋势序列与文档时间线，只排除 `rejected` 行；趋势点必须带 `measured_at`，单点不画线。
 
 `search.py` 两个入口：
 
