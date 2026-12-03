@@ -30,6 +30,10 @@ dependencies = [
   # rapidocr v3 的推理引擎是独立包，不随 extras 安装。
   "rapidocr>=3.0,<4",
   "onnxruntime>=1.17",
+  # 图片上传：Pillow 负责解码/EXIF 方向/多帧 TIFF/转 PDF；pillow-heif 提供 HEIC/HEIF 解码。
+  # 体积：pillow 约 5MB；pillow-heif 约 10MB（自带 libheif，主流桌面平台有预编译 wheel）。
+  "pillow>=10,<12",
+  "pillow-heif>=0.18,<1",
 ]
 
 [project.optional-dependencies]

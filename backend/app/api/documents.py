@@ -24,12 +24,11 @@ from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.errors import AppError
 from app.core.ids import new_id
+from app.ingest.image import IMAGE_KINDS, images_to_pdf, sniff_kind
 from app.ingest.pipeline import ingest_document
 from app.store.models import AppUser, Chunk, Document, DocumentPage, LabResult, Member
 
 router = APIRouter(prefix="/documents", tags=["documents"])
-
-ALLOWED_MIME = {"application/pdf": ".pdf"}
 
 
 def _get_document(db: Session, user: AppUser, document_id: str) -> Document:
@@ -82,11 +81,6 @@ async def upload_document(
     if member is None or not can_access_member(db, user, member):
         raise AppError("not_found", "成员不存在", status_code=404)
 
-    mime = (file.content_type or "").split(";")[0].strip()
-    suffix = ALLOWED_MIME.get(mime)
-    if suffix is None:
-        raise AppError("unsupported_media", "只支持 PDF 文件", status_code=415)
-
     content = await file.read()
     limit = get_settings().max_upload_mb * 1024 * 1024
     if not content:
@@ -95,9 +89,31 @@ async def upload_document(
         raise AppError(
             "file_too_large", f"文件超过 {get_settings().max_upload_mb}MB", status_code=413
         )
-    if not content.startswith(b"%PDF"):
-        raise AppError("unsupported_media", "文件内容不是 PDF", status_code=415)
 
+    # 按 magic bytes 判型，扩展名交叉校验；content-type 仅作参考（HEIC 常是 octet-stream）
+    kind = sniff_kind(content)
+    ext = Path(file.filename or "").suffix.lower()
+    if kind == "pdf":
+        if ext != ".pdf":
+            raise AppError("unsupported_media", "扩展名与文件内容不符", status_code=415)
+        pdf_bytes = content
+    elif kind in IMAGE_KINDS:
+        allowed_ext, label = IMAGE_KINDS[kind]
+        if ext not in allowed_ext:
+            raise AppError(
+                "unsupported_media",
+                f"扩展名与文件内容不符：内容看起来是 {label} 图片",
+                status_code=415,
+            )
+        pdf_bytes = images_to_pdf(content, kind)
+    else:
+        raise AppError(
+            "unsupported_media",
+            "只支持 PDF 或 JPG、PNG、WebP、BMP、TIFF、HEIC 图片",
+            status_code=415,
+        )
+
+    # 重复检测用原始上传内容的 sha256；落库的是（转换后的）PDF
     sha256 = hashlib.sha256(content).hexdigest()
     existing = db.scalar(
         select(Document).where(
@@ -115,9 +131,9 @@ async def upload_document(
             document=DocumentOut.model_validate(existing),
         )
 
-    path = _storage_path(user.household_id, sha256, suffix)
+    path = _storage_path(user.household_id, sha256, ".pdf")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(content)
+    path.write_bytes(pdf_bytes)
 
     document = Document(
         id=new_id("doc"),
@@ -127,15 +143,15 @@ async def upload_document(
         status="uploaded",
         review_status="none",
         sha256=sha256,
-        mime=mime,
+        mime="application/pdf",
         file_path=str(path),
-        file_size=len(content),
+        file_size=len(pdf_bytes),
         uploaded_by=user.id,
     )
     db.add(document)
     db.commit()
 
-    document = ingest_document(db, document, content)
+    document = ingest_document(db, document, pdf_bytes)
     response.status_code = 201
     return DocumentUploadOut(
         document_id=document.id,
