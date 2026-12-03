@@ -875,8 +875,9 @@ textarea.input {
     height: auto;
     position: static;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 16px;
+    gap: 8px 16px;
     padding: 10px 16px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
@@ -928,8 +929,12 @@ textarea.input {
     padding: 14px 12px 32px;
   }
 
-  .sidebar__email {
-    display: none;
+  .sidebar__account {
+    flex: 0 0 100%;
+    order: 3;
+    margin: 0;
+    padding: 8px 2px 0;
+    border-top: 1px solid var(--line);
   }
 
   .page-head {
@@ -2025,3 +2030,4 @@ textarea.input {
     max-height: calc(100vh - 88px);
   }
 }
+

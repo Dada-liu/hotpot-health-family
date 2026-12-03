@@ -72,6 +72,23 @@ function onDocumentClick(event: MouseEvent) {
   if (!target?.closest(".bell")) bellOpen.value = false;
 }
 
+// 窄屏两行侧栏高度不固定，打开面板时按侧栏实测底部定位
+const bellPanelStyle = ref<Record<string, string>>({});
+
+function toggleBell() {
+  bellOpen.value = !bellOpen.value;
+  if (bellOpen.value && window.innerWidth <= 640) {
+    const bottom = document.querySelector(".sidebar")?.getBoundingClientRect().bottom ?? 64;
+    const top = Math.round(bottom + 8);
+    bellPanelStyle.value = {
+      top: `${top}px`,
+      maxHeight: `calc(100vh - ${top + 16}px)`,
+    };
+  } else {
+    bellPanelStyle.value = {};
+  }
+}
+
 onMounted(() => {
   document.addEventListener("click", onDocumentClick);
   window.addEventListener("fhk:reminders-changed", loadFeed);
@@ -151,7 +168,7 @@ async function logout() {
             type="button"
             :aria-label="unread > 0 ? `提醒，${unread} 条未读` : '提醒'"
             :aria-expanded="bellOpen"
-            @click="bellOpen = !bellOpen"
+            @click="toggleBell"
           >
             <svg
               class="bell__icon"
@@ -170,7 +187,7 @@ async function logout() {
             </svg>
             <span v-if="unread > 0" class="bell__badge">{{ unread > 9 ? "9+" : unread }}</span>
           </button>
-          <div v-if="bellOpen" class="bell__panel card">
+          <div v-if="bellOpen" class="bell__panel card" :style="bellPanelStyle">
             <p class="bell__title">待处理提醒</p>
             <p v-if="recent.length === 0" class="bell__empty">暂时没有到点的提醒。</p>
             <ul v-else class="bell__list">
