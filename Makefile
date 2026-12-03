@@ -72,7 +72,7 @@ logs:
 	$(COMPOSE) logs -f --tail=100
 
 eval-fast:
-	@echo "M0：评测运行器尚未实现，50 条评测集见 eval/dataset/ 与 docs/08。"
+	cd $(BACKEND) && $(PY) -m pytest -q tests/integration/test_eval_m1.py
 
 seed-dict:
 	@echo "M1 起启用：载入指标词典与 pg_jieba 配置。"

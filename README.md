@@ -56,6 +56,7 @@ open http://127.0.0.1:5173
 ### 本地开发
 
 ```bash
+make venv
 make db-up && make migrate
 make dev
 cd frontend && npm install && npm run dev

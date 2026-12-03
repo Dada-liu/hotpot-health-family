@@ -290,7 +290,7 @@ M2 清单里只有提醒、概览、多轮、评测能在这台机器上确定�
 
 验收证据（本机实测，2026-12-03）：
 
-- `pytest` 143 条全绿（M3 的 112 + 新增 31：schema 单元 17、设置集成 14），`ruff check app tests`、`mypy app`、`npm run typecheck`、`npm run build` 干净。
+- `pytest` 169 条全绿（M4 的 143 + 新增 26：删除/页数上限/抽取与日期回归），`ruff check app tests`、`mypy app`、`npm run typecheck`、`npm run build` 干净。
 - 迁移 `0005` 在 docker db 上 upgrade/downgrade/upgrade 通过。
 - 集成覆盖：owner GET/PUT/test 200；member/viewer 403；未登录 401；非法字段 400；公网 URL 400；相同配置不 bump；revision 冲突 409；死端口重排测试失败但可保存；embed model 变更后 dense 隔离 + `embedding_stale` 降级 + 重建后恢复。
 
