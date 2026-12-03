@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
+from pathlib import Path
 
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.store.models import Document, LabResult, Member
 from tests.conftest import requires_db
 
 pytestmark = requires_db
@@ -27,7 +32,7 @@ def test_create_and_list(owner_client: TestClient) -> None:
     assert [m["name"] for m in listed.json()] == ["张建国"]
 
 
-def test_patch_and_soft_delete(owner_client: TestClient) -> None:
+def test_patch_and_delete(owner_client: TestClient) -> None:
     member_id = _create(owner_client).json()["id"]
 
     patched = owner_client.patch(f"/api/members/{member_id}", json={"note": "高血压，服药中"})
@@ -51,7 +56,39 @@ def test_patch_and_soft_delete(owner_client: TestClient) -> None:
     assert owner_client.get(f"/api/members/{member_id}").status_code == 404
 
 
-def _login(app, email: str, password: str) -> TestClient:
+def test_delete_member_cleans_documents_and_labs(
+    owner_client: TestClient, lab_pdf: bytes, db_session: Session
+) -> None:
+    member_id = _create(owner_client, name="张建国").json()["id"]
+    uploaded = owner_client.post(
+        "/api/documents",
+        data={"member_id": member_id},
+        files={"file": ("lab.pdf", lab_pdf, "application/pdf")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    document_id = uploaded.json()["document_id"]
+    document = db_session.get(Document, document_id)
+    assert document is not None
+    stored_file = Path(document.file_path)
+    assert stored_file.exists()
+
+    deleted = owner_client.delete(f"/api/members/{member_id}", params={"confirm_name": "张建国"})
+    assert deleted.status_code == 204
+
+    db_session.expire_all()
+    assert db_session.get(Member, member_id) is None
+    assert db_session.get(Document, document_id) is None
+    assert (
+        db_session.scalar(
+            select(func.count()).select_from(LabResult).where(LabResult.member_id == member_id)
+        )
+        == 0
+    )
+    assert not stored_file.exists()
+    assert owner_client.get(f"/api/members/{member_id}").status_code == 404
+
+
+def _login(app: TestClient, email: str, password: str) -> TestClient:
     client = TestClient(app)
     response = client.post("/api/auth/login", json={"email": email, "password": password})
     assert response.status_code == 200, response.text

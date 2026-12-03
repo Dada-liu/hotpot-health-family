@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.ingest.analyte import AnalyteDict
 from app.models.ollama import ModelUnavailable, OllamaClient, get_client_for
 from app.settings.reindex import stale_chunk_count
-from app.store.models import Chunk, LabResult
+from app.store.models import Chunk, Document, LabResult
 
 if TYPE_CHECKING:
     from app.models.rerank import RerankClient
@@ -125,10 +125,11 @@ def lexical_hits(
     db: Session, household_id: str, member_id: str, question: str, limit: int = 20
 ) -> list[ChunkHit]:
     terms = _terms(question, AnalyteDict.load(db))
-    stmt = select(Chunk).where(
+    stmt = select(Chunk).join(Document, Document.id == Chunk.document_id).where(
         Chunk.household_id == household_id,
         Chunk.member_id == member_id,
         Chunk.is_current.is_(True),
+        Document.deleted_at.is_(None),
     )
     if terms:
         stmt = stmt.where(or_(*[Chunk.text.ilike(f"%{term}%") for term in terms]))
@@ -168,10 +169,12 @@ def dense_hits(
     distance = Chunk.dense.cosine_distance(vector)
     stmt = (
         select(Chunk, distance.label("distance"))
+        .join(Document, Document.id == Chunk.document_id)
         .where(
             Chunk.household_id == household_id,
             Chunk.member_id == member_id,
             Chunk.is_current.is_(True),
+            Document.deleted_at.is_(None),
             Chunk.dense.is_not(None),
             Chunk.model_rev == rev,
         )
@@ -346,9 +349,11 @@ def lab_rows(
         return []
     stmt = (
         select(LabResult)
+        .join(Document, Document.id == LabResult.document_id)
         .where(
             LabResult.household_id == household_id,
             LabResult.member_id == member_id,
+            Document.deleted_at.is_(None),
             LabResult.analyte_id.in_(analyte_ids),
             LabResult.review_status != "rejected",
         )

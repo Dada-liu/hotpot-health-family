@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
+from pathlib import Path
 
+import pymupdf
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.store.models import Document, LabResult
 from tests.conftest import requires_db
 
 pytestmark = requires_db
@@ -81,6 +87,18 @@ def test_upload_rejects_unsupported_and_oversize(
     assert fake.status_code == 415
     assert fake.json()["error"]["code"] == "unsupported_media"
 
+    many = pymupdf.open()
+    for _ in range(301):
+        many.new_page()
+    too_many = owner_client.post(
+        "/api/documents",
+        data={"member_id": owner_member},
+        files={"file": ("many.pdf", many.tobytes(), "application/pdf")},
+    )
+    many.close()
+    assert too_many.status_code == 413
+    assert too_many.json()["error"]["code"] == "file_too_large"
+
 
 def test_scanned_pdf_goes_needs_review(
     owner_client: TestClient, owner_member: str, blank_pdf: bytes
@@ -111,10 +129,15 @@ def test_patch_result_and_confirm(owner_client: TestClient, uploaded_doc: dict) 
     assert all(item["review_status"] == "confirmed" for item in confirmed.json()["results"])
 
 
-def test_file_download_and_soft_delete(
-    owner_client: TestClient, uploaded_doc: dict, lab_pdf: bytes
+def test_file_download_and_hard_delete(
+    owner_client: TestClient, uploaded_doc: dict, lab_pdf: bytes, db_session: Session
 ) -> None:
     document_id = uploaded_doc["document_id"]
+    document = db_session.get(Document, document_id)
+    assert document is not None
+    member_id = document.member_id
+    stored_file = Path(document.file_path)
+    assert stored_file.exists()
     original = owner_client.get(f"/api/documents/{document_id}/file")
     assert original.status_code == 200
     assert original.headers["content-type"] == "application/pdf"
@@ -124,6 +147,28 @@ def test_file_download_and_soft_delete(
     assert removed.status_code == 204
     assert owner_client.get(f"/api/documents/{document_id}").status_code == 404
     assert owner_client.get("/api/documents").json() == []
+
+    db_session.expire_all()
+    assert db_session.get(Document, document_id) is None
+    assert (
+        db_session.scalar(
+            select(func.count()).select_from(LabResult).where(LabResult.document_id == document_id)
+        )
+        == 0
+    )
+    assert not stored_file.exists()
+
+    # 删除后概览不能再从已删文档里读指标。
+    overview = owner_client.get(f"/api/members/{member_id}/overview").json()
+    assert overview["latest"] == []
+    assert overview["series"] == []
+    assert overview["pending_count"] == 0
+
+    answer = owner_client.post(
+        "/api/qa/ask",
+        json={"member_id": member_id, "question": "肌酐是多少"},
+    ).json()
+    assert answer["intent"] == "no_answer"
 
 
 def test_page_image_renders(owner_client: TestClient, uploaded_doc: dict) -> None:
@@ -152,3 +197,25 @@ def test_documents_are_member_scoped(
     assert other.get(f"/api/documents/{uploaded_doc['document_id']}").status_code == 404
     own = other.get(f"/api/documents?member_id={member_user['member_id']}").json()
     assert own == []
+
+
+def test_member_can_delete_own_document(
+    owner_client: TestClient, member_user: dict, lab_pdf: bytes
+) -> None:
+    uploaded = owner_client.post(
+        "/api/documents",
+        data={"member_id": member_user["member_id"]},
+        files={"file": ("own.pdf", lab_pdf, "application/pdf")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    document_id = uploaded.json()["document_id"]
+
+    other = TestClient(owner_client.app)
+    login = other.post(
+        "/api/auth/login",
+        json={"email": member_user["email"], "password": member_user["password"]},
+    )
+    assert login.status_code == 200, login.text
+    other.headers.update({"X-CSRF-Token": login.json()["csrf_token"]})
+
+    assert other.delete(f"/api/documents/{document_id}").status_code == 204

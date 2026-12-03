@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -15,6 +13,7 @@ from app.core.errors import AppError
 from app.core.ids import new_id
 from app.retrieve.overview import member_overview
 from app.store.models import AppUser, Member
+from app.store.purge import purge_member
 
 router = APIRouter(prefix="/members", tags=["members"])
 
@@ -96,7 +95,7 @@ def delete_member(
         raise AppError("not_found", "成员不存在", status_code=404)
     if confirm_name.strip() != member.name:
         raise AppError("confirmation_mismatch", "请输入成员姓名以确认删除", status_code=400)
-    member.deleted_at = datetime.now(UTC)
+    purge_member(db, member)
     db.commit()
     return Response(status_code=204)
 

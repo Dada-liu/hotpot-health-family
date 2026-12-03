@@ -23,7 +23,16 @@ _FLAG_HIGH_RE = re.compile(r"↑|(?:^|\s)H(?:\s|$)|偏高|增高|升高")
 _FLAG_LOW_RE = re.compile(r"↓|(?:^|\s)L(?:\s|$)|偏低|降低")
 
 _FULLWIDTH = str.maketrans(
-    {"．": ".", "－": "-", "～": "~", "：": ":", "，": ",", "　": " ", "％": "%"}
+    {
+        "．": ".",
+        "－": "-",
+        "～": "~",
+        "：": ":",
+        "，": ",",
+        "　": " ",
+        "％": "%",
+        **{chr(0xFF10 + i): str(i) for i in range(10)},
+    }
 )
 
 
@@ -77,7 +86,9 @@ class ParsedLabRow:
 
 
 def _norm(text: str) -> str:
-    return text.translate(_FULLWIDTH).replace("\u00a0", " ").strip()
+    normalized = text.translate(_FULLWIDTH).replace("\u00a0", " ").strip()
+    # 千分位不是小数分隔符；先去掉数字之间的逗号，避免 1,234 被拆成 1 和 234。
+    return re.sub(r"(?<=\d),(?=\d)", "", normalized)
 
 
 def _flag(value: float | None, low: float | None, high: float | None, raw: str) -> str:
@@ -86,6 +97,9 @@ def _flag(value: float | None, low: float | None, high: float | None, raw: str) 
     if _FLAG_LOW_RE.search(raw):
         return "low"
     if value is None:
+        return "unknown"
+    # 产品红线：没有参考区间就不能判正常，只能标未知。
+    if low is None and high is None:
         return "unknown"
     if high is not None and value > high:
         return "high"
@@ -103,7 +117,7 @@ def parse_line(
     matched = dictionary.match(raw)
     if matched is None:
         return None
-    _, analyte = matched
+    alias, analyte = matched
 
     range_match = _RANGE_RE.search(raw)
     ref_low = ref_high = None
@@ -111,16 +125,23 @@ def parse_line(
     if range_match:
         ref_low, ref_high = float(range_match.group(1)), float(range_match.group(2))
 
-    value: float | None = None
-    value_text = ""
-    for hit in _NUM_RE.finditer(raw):
-        if value_span and value_span[0] <= hit.start() < value_span[1]:
-            continue
-        value = float(hit.group())
-        value_text = hit.group()
-        break
-    if value is None:
+    # 从指标名之后取第一个数字，避免把名称里的数字（如 维生素B12、HbA1c）
+    # 或参考区间里的数字当成结果值。指标名在结果之后的反常排版再退回全行。
+    alias_start = raw.find(alias)
+    search_from = alias_start + len(alias) if alias_start >= 0 else 0
+
+    def _candidate(start_from: int):
+        for hit in _NUM_RE.finditer(raw, start_from):
+            if value_span and value_span[0] <= hit.start() < value_span[1]:
+                continue
+            return hit
         return None
+
+    value_hit = _candidate(search_from) or _candidate(0)
+    if value_hit is None:
+        return None
+    value = float(value_hit.group())
+    value_text = value_hit.group()
 
     unit_match = _UNIT_RE.search(raw)
     unit = unit_match.group().replace(" ", "") if unit_match else None

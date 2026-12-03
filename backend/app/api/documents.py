@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
@@ -11,7 +10,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.api.deps import can_access_member, current_user, require_owner
+from app.api.deps import can_access_member, current_user
 from app.api.schemas import (
     DocumentDetailOut,
     DocumentOut,
@@ -26,7 +25,8 @@ from app.core.errors import AppError
 from app.core.ids import new_id
 from app.ingest.image import IMAGE_KINDS, images_to_pdf, sniff_kind
 from app.ingest.pipeline import ingest_document
-from app.store.models import AppUser, Chunk, Document, DocumentPage, LabResult, Member
+from app.store.models import AppUser, Document, DocumentPage, LabResult, Member
+from app.store.purge import purge_document
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -44,6 +44,16 @@ def _get_document(db: Session, user: AppUser, document_id: str) -> Document:
 def _storage_path(household_id: str, sha256: str, suffix: str) -> Path:
     base = get_settings().data_dir / "files" / household_id / sha256[:2]
     return base / f"{sha256}{suffix}"
+
+
+def _pdf_page_count(pdf_bytes: bytes) -> int:
+    import pymupdf
+
+    try:
+        with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
+            return pdf.page_count
+    except Exception as exc:  # noqa: BLE001
+        raise AppError("unsupported_media", "PDF 无法读取", status_code=415) from exc
 
 
 @router.get("", response_model=list[DocumentOut])
@@ -111,6 +121,14 @@ async def upload_document(
             "unsupported_media",
             "只支持 PDF 或 JPG、PNG、WebP、BMP、TIFF、HEIC 图片",
             status_code=415,
+        )
+
+    settings = get_settings()
+    if _pdf_page_count(pdf_bytes) > settings.max_upload_pages:
+        raise AppError(
+            "file_too_large",
+            f"文件超过 {settings.max_upload_pages} 页",
+            status_code=413,
         )
 
     # 重复检测用原始上传内容的 sha256；落库的是（转换后的）PDF
@@ -294,15 +312,12 @@ def confirm_document(
 def delete_document(
     document_id: str,
     db: Session = Depends(get_session),
-    user: AppUser = Depends(require_owner),
+    user: AppUser = Depends(current_user),
 ) -> Response:
+    if user.role == "viewer":
+        raise AppError("forbidden_role", "只读协作者不能删除文档", status_code=403)
     document = _get_document(db, user, document_id)
-    document.deleted_at = datetime.now(UTC)
-    db.execute(
-        update(Chunk)
-        .where(Chunk.document_id == document.id)
-        .values(is_current=False, superseded_at=datetime.now(UTC))
-    )
+    purge_document(db, document)
     db.commit()
     return Response(status_code=204)
 

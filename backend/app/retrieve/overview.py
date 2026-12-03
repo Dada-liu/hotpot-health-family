@@ -16,8 +16,10 @@ def member_overview(db: Session, member: Member) -> dict:
     rows = list(
         db.scalars(
             select(LabResult)
+            .join(Document, Document.id == LabResult.document_id)
             .where(
                 LabResult.member_id == member.id,
+                Document.deleted_at.is_(None),
                 LabResult.review_status != "rejected",
             )
             .order_by(LabResult.measured_at.asc().nullslast(), LabResult.created_at.asc())
@@ -65,7 +67,12 @@ def member_overview(db: Session, member: Member) -> dict:
     pending = db.scalar(
         select(func.count())
         .select_from(LabResult)
-        .where(LabResult.member_id == member.id, LabResult.review_status == "pending")
+        .join(Document, Document.id == LabResult.document_id)
+        .where(
+            LabResult.member_id == member.id,
+            Document.deleted_at.is_(None),
+            LabResult.review_status == "pending",
+        )
     )
 
     series_list = sorted(

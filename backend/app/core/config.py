@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     session_max_age: int = 1800
     allow_external: bool = False
     max_upload_mb: int = 25
+    max_upload_pages: int = 300
     version: str = "0.1.0"
 
     # ---- M3 模型位（默认值对准本机 Ollama，见 docs/05 降级矩阵）----

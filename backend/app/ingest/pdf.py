@@ -132,6 +132,21 @@ ORG_RE = re.compile(r"([\u4e00-\u9fa5]{2,20}(?:医院|体检中心|卫生院|门
 DATE_RE = re.compile(r"(20\d{2})\s*[-年/.]\s*(\d{1,2})\s*[-月/.]\s*(\d{1,2})")
 MONTH_RE = re.compile(r"(20\d{2})\s*[-年/.]\s*(\d{1,2})\s*月?")
 
+# 报告日期优先，其次采样日期，最后打印日期；出生日期绝不能当文档日期。
+_REPORT_DATE_LABELS = (
+    "报告日期",
+    "报告时间",
+    "检查日期",
+    "检查时间",
+    "检验日期",
+    "检验时间",
+    "检测日期",
+    "检测时间",
+)
+_SAMPLE_DATE_LABELS = ("采样日期", "采样时间", "送检日期", "采集日期", "标本日期")
+_PRINT_DATE_LABELS = ("打印日期", "打印时间")
+_BIRTH_MARKERS = ("出生日期", "出生年月", "生日")
+
 
 def classify(text: str) -> tuple[str, float]:
     head = text[:2000]
@@ -147,17 +162,43 @@ def find_org(text: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _date_from_match(match: re.Match[str]) -> date | None:
+    year, month, day = (int(part) for part in match.groups())
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def _date_after(text: str, pos: int, window: int = 24) -> date | None:
+    match = DATE_RE.search(text, pos)
+    if match is None or match.start() - pos > window:
+        return None
+    return _date_from_match(match)
+
+
+def _labeled_date(text: str, labels: tuple[str, ...]) -> date | None:
+    for label in labels:
+        for marker in re.finditer(label, text):
+            found = _date_after(text, marker.end())
+            if found is not None:
+                return found
+    return None
+
+
 def find_date(text: str) -> date | None:
-    match = DATE_RE.search(text[:3000])
-    if match:
-        year, month, day = (int(part) for part in match.groups())
-        try:
-            return date(year, month, day)
-        except ValueError:
-            return None
-    match = MONTH_RE.search(text[:3000])
-    if match:
-        year, month = (int(part) for part in match.groups())
-        if 1 <= month <= 12:
-            return date(year, month, 1)
+    head = text[:3000]
+    for labels in (_REPORT_DATE_LABELS, _SAMPLE_DATE_LABELS, _PRINT_DATE_LABELS):
+        found = _labeled_date(head, labels)
+        if found is not None:
+            return found
+
+    # 没有字段标签时，退回到第一个完整日期，但跳过出生日期附近的日期。
+    for match in DATE_RE.finditer(head):
+        prefix = head[max(0, match.start() - 16) : match.start()]
+        if any(marker in prefix for marker in _BIRTH_MARKERS):
+            continue
+        found = _date_from_match(match)
+        if found is not None:
+            return found
     return None
