@@ -71,7 +71,7 @@ make db-up && make migrate                 # 只起数据库并建表
 make dev                                   # uvicorn :8000，热重载
 make rerank                                # 可选：重排服务 :8082（不起则问答自动降级）
 cd frontend && npm install && npm run dev  # vite :5173，/api 代理到 8000
-make test                                  # 112 个用例（集成测试需要 db-up；模型用例在 Ollama/rapidocr 不可用时自动跳过）
+make test                                  # 143 个用例（集成测试需要 db-up；模型用例在 Ollama/rapidocr 不可用时自动跳过）
 ```
 
 端口：web 5173、api 8000、postgres 55432（都绑 `127.0.0.1`）。`make up` 后 api 容器自己跑 `alembic upgrade head`，不用手工迁移。
