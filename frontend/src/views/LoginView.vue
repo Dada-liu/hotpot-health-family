@@ -69,7 +69,11 @@ async function submit() {
 <template>
   <div class="auth">
     <section class="auth__intro">
-      <p class="auth__brand">家庭健康知识库</p>
+      <div class="auth__brand">
+        <img :src="'/logo-mark.svg'" alt="" width="36" height="36" />
+        <span><small>hotpot</small>健康家</span>
+      </div>
+      <p class="auth__tagline">把家人的健康，留在自己家里。</p>
       <h1 class="auth__title">一家人的体检报告、病历和费用，收在一个能问出答案的地方。</h1>
       <ul class="auth__points">
         <li>
@@ -89,6 +93,10 @@ async function submit() {
 
     <section class="auth__panel">
       <div class="auth__card">
+        <div class="auth__brand auth__mobile-brand">
+          <img :src="'/logo-mark.svg'" alt="" width="36" height="36" />
+          <span><small>hotpot</small>健康家</span>
+        </div>
         <div>
           <h2>{{ isBootstrap ? "初始化家庭档案" : "登录" }}</h2>
           <p class="muted" style="margin-top: 4px">

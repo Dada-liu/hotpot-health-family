@@ -1,81 +1,136 @@
-# 家庭健康知识库（family-health-management）
+# hotpot 健康家
 
-把一家人散落在相册、文件袋、医院小程序里的**体检报告、门诊 / 住院病历、检查报告、费用清单、发票**，收进一个可检索、可问答、可回溯原文的家庭档案。
+**把家人的健康，留在自己家里。**
 
-产品的核心不是 "聊天"，而是**证据**：每个结论都要能点回原件的那一页、那一行。
+一套本地优先、引用可回溯的家庭健康档案：把体检报告、门诊/住院病历、化验单、影像报告、费用清单和发票收进一处，能查指标、能看趋势、能问问题，每个答案都能回到原报告的那一页。
 
+[官网](https://dada-liu.github.io/hotpot-health-family/) · [品牌手册](brand/README.md) · [商业物料](marketing/README.md) · [产品文档](docs/01-requirements.md) · [GitHub](https://github.com/Dada-liu/hotpot-health-family)
 
+![hotpot 健康家产品主视觉](brand/assets/og-image.png)
 
-* 输入依据：[PRD.md](PRD.md)（不改写，作为唯一原始需求）
+## 为什么做
 
-* 当前状态：**M4 已交付**——在 M3 模型版之上新增「设置」页：owner 按家庭配置嵌入 / 重排 / 生成 / OCR 与检索参数，保存即生效无需重启；嵌入模型更换后旧向量自动隔离并可一键重建索引；公网模型端点默认禁用。契约见 [docs/06-data-model-and-api.md](docs/06-data-model-and-api.md) 第 2.7、4.2.3 节，交付与验收见 [docs/10-implementation.md](docs/10-implementation.md) 第 4 节 M4 段。M3 的降级矩阵与延迟实测见 [docs/05-retrieval-and-qa.md](docs/05-retrieval-and-qa.md)。
+一个普通家庭每年产生几十份医疗文档：体检报告、门诊病历、化验单、影像报告、费用清单。它们散在手机相册、微信收藏、医院小程序和纸质文件袋里。
 
-* 技术栈（PRD 指定）：Python + Vue + PostgreSQL/pgvector + bge-m3 + bge-reranker + LangGraph + 引用溯源 + 50 条自建 QA 评测集。
+真正的问题不是“没有报告”，而是：
+
+- **找不到**：复诊前翻半小时相册，医生问的那一项偏偏没有。
+- **读不懂**：化验单是表格，不是文章；通用 AI 总结得很顺，却不知道有没有编。
+- **不敢传**：父母的报告属于敏感个人信息，不想为了一个工具把全家数据交给云端。
+
+hotpot 健康家把这三件事拆开解决：收进来、结构化、问得出、追得回。产品解释文档，不做诊断、不开处方、不替代医生。
+
+## 现在能做什么
+
+| 能力 | 说明 |
+| --- | --- |
+| 报告导入 | PDF、扫描件、手机图片（JPG/PNG/WebP/BMP/TIFF/HEIC），单份 25MB |
+| OCR 与结构化 | 文本层直抽或 OCR；化验指标逐项确认后入库，失败标记而不是编造 |
+| 指标与趋势 | 最新指标、跨年份趋势、参考范围；参考范围来自原报告，缺失就说明缺失 |
+| 带引用问答 | 数值问题走 SQL，叙述问题走混合检索 + 重排；每个事实句带 [S1]/[S2]，点回原文页码与高亮 |
+| 多轮追问 | 同一会话接得住“那它的参考范围呢”；切成员自动换会话 |
+| 家庭权限 | owner / member / viewer；成年成员默认看不到彼此明细；敏感操作需确认并留审计 |
+| 提醒 | 用药、复诊、检查；规则在数据库，重启不丢、不重复打扰 |
+| 设置 | owner 配置嵌入/重排/生成/OCR 模型与检索参数；公网端点默认关闭 |
+| 本地优先 | 默认只监听 `127.0.0.1`，不登录云账号，不做遥测 |
+
+暂不支持：费用对账、保险理赔结论、医生端诊断、医院 HIS 集成、Web Push 与静默时段、跨设备自动同步。
+
+## 10 分钟开始
+
+### Docker Compose（推荐）
+
+```bash
+git clone https://github.com/Dada-liu/hotpot-health-family.git
+cd hotpot-health-family
+cp .env.example .env
+# 编辑 .env，填入 FHK_SECRET_KEY：openssl rand -hex 32
+docker compose up -d
+open http://127.0.0.1:5173
+```
+
+首次进入初始化页：建家庭、建 owner 账号。API 文档在 `http://127.0.0.1:8000/api/docs`，健康检查在 `http://127.0.0.1:8000/healthz`。
+
+### 本地开发
+
+```bash
+make db-up && make migrate
+make dev
+cd frontend && npm install && npm run dev
+```
+
+端口：web `5173`、api `8000`、postgres `55432`，全部绑定 `127.0.0.1`。
+
+### 最小闭环
+
+导入两份不同日期的体检 PDF → 成员页看到指标趋势 → 问“肌酐是多少” → 追问“那它的参考范围呢” → 设一条复诊提醒，到点从铃铛里处理。
+
+## 产品边界（硬约束）
+
+- 不诊断、不开处方、不调整剂量、不排除急症。
+- 遇到诊断结论、用药/剂量变更、急症症状、超出本家庭的他人数据、法律/保险结论，固定拒答并引导就医。
+- 没有原文参考范围，不把指标说成“正常/异常”。
+- 每个来自文档的事实句必须带引用；证据不足就明确说“资料里没有”。
+- 不编造医院、医生、日期、金额或药名。
+
+## 架构
+
+```
+Vue 3 + Vite  →  FastAPI  →  PostgreSQL + pgvector
+                      ├─ ingest：解析 / OCR / 结构化 / 索引
+                      ├─ retrieve：SQL + 稀疏/稠密检索 + 重排
+                      ├─ qa：LangGraph 路由 / 生成 / 引用校验
+                      └─ worker：提醒 occurrence 轮询
+```
+
+核心决策与代价见 [docs/03-architecture.md](docs/03-architecture.md)；数据模型与 API 见 [docs/06-data-model-and-api.md](docs/06-data-model-and-api.md)；检索、引用与拒答见 [docs/05-retrieval-and-qa.md](docs/05-retrieval-and-qa.md)。
+
+## 项目状态
+
+**M0–M4 已交付**：前端骨架与初始化、成员档案与权限、PDF/图片导入与 OCR、指标结构化与趋势、带引用问答与多轮、提醒、owner 设置模型与检索参数。M4 的设置页支持保存即生效；嵌入模型更换后旧向量隔离并可重建索引。
+
+已知限制：
+
+- 扫描件 OCR 质量依赖图片清晰度；复杂表格可能需要人工校正。
+- 部分医院 PDF 是图片型，必须走 OCR。
+- 目前以单家庭、本地部署为主；多家庭/机构版另议。
+- 本地开发需要 Node 20+、Python 3.12、Docker；Windows 建议用 Docker Compose。
+
+测试与验收见 [docs/10-implementation.md](docs/10-implementation.md)；50 条问答评测见 [docs/08-evaluation.md](docs/08-evaluation.md)。
 
 ## 文档地图
 
-
-
-| 文档                                                             | 回答什么问题                    |
-| -------------------------------------------------------------- | ------------------------- |
-| [docs/01-requirements.md](docs/01-requirements.md)             | 给谁用、解决什么、功能边界、验收标准        |
-| [docs/02-community-research.md](docs/02-community-research.md) | 社区 / 开源怎么做，我们采纳什么、拒绝什么    |
-| [docs/03-architecture.md](docs/03-architecture.md)             | 系统由哪些部分组成，关键决策与代价         |
-| [docs/04-document-pipeline.md](docs/04-document-pipeline.md)   | 一份报告从上传到可检索、可结构化，经过哪些步骤   |
-| [docs/05-retrieval-and-qa.md](docs/05-retrieval-and-qa.md)     | 提问后怎么检索、怎么编排、怎么引用、什么时候拒答  |
-| [docs/06-data-model-and-api.md](docs/06-data-model-and-api.md) | 表结构、索引参数、API 契约           |
-| [docs/07-scheduling.md](docs/07-scheduling.md)                 | 吃药 / 复查提醒怎么存、怎么触发、怎么不重复打扰 |
-| [docs/08-evaluation.md](docs/08-evaluation.md)                 | 50 条评测集怎么造、指标怎么算、门禁多少     |
-| [docs/09-security-privacy.md](docs/09-security-privacy.md)     | 医疗健康数据的合规、加密、权限、删除        |
-| [docs/10-implementation.md](docs/10-implementation.md)         | 目录结构、里程碑、测试、部署、风险         |
+| 文档 | 回答什么问题 |
+| --- | --- |
+| [docs/01-requirements.md](docs/01-requirements.md) | 给谁用、解决什么、功能边界、验收标准 |
+| [docs/02-community-research.md](docs/02-community-research.md) | 社区/开源怎么做，采纳什么、拒绝什么 |
+| [docs/03-architecture.md](docs/03-architecture.md) | 系统由哪些部分组成，关键决策与代价 |
+| [docs/04-document-pipeline.md](docs/04-document-pipeline.md) | 一份报告从上传到可检索、可结构化，经过哪些步骤 |
+| [docs/05-retrieval-and-qa.md](docs/05-retrieval-and-qa.md) | 提问后怎么检索、怎么编排、怎么引用、什么时候拒答 |
+| [docs/06-data-model-and-api.md](docs/06-data-model-and-api.md) | 表结构、索引参数、API 契约 |
+| [docs/07-scheduling.md](docs/07-scheduling.md) | 吃药/复查提醒怎么存、怎么触发、怎么不重复打扰 |
+| [docs/08-evaluation.md](docs/08-evaluation.md) | 50 条评测集怎么造、指标怎么算、门禁多少 |
+| [docs/09-security-privacy.md](docs/09-security-privacy.md) | 医疗健康数据的合规、加密、权限、删除 |
+| [docs/10-implementation.md](docs/10-implementation.md) | 目录结构、里程碑、测试、部署、风险 |
 | [docs/11-frontend-guidelines.md](docs/11-frontend-guidelines.md) | 界面准则：布局、token、组件、交互、无障碍验收 |
 
-阅读顺序建议：01 → 02 → 03 → 05 → 06，其余按需。
+阅读顺序：01 → 02 → 03 → 05 → 06，其余按需。原始需求在 [PRD.md](PRD.md)，只读，作为范围依据。
 
-按交付类型分：**产品文档** = 01 + 02；**架构文档** = 03 + 04 + 05 + 06 + 07 + 08 + 09；**界面准则** = 11；**实施文档** = 10。
+## 品牌与商业化
 
-## 五个已定的核心决策
+- 品牌名：**hotpot 健康家**；`hotpot` 小写，与中文之间留空格。
+- 主标语：**把家人的健康，留在自己家里。**
+- 品牌资产：`brand/assets/`；使用规则见 [brand/README.md](brand/README.md)。
+- 官网源码：`website/`；GitHub Pages 自动部署。
+- 商业物料：一页纸、路演 deck、定价、GTM、销售话术、发布文案，见 [marketing/README.md](marketing/README.md)。
 
+## 许可证与商业授权
 
+代码采用 [AGPL-3.0](LICENSE)。个人与家庭可免费自部署；机构内部使用也需遵守 AGPL。需要白标、闭源集成、免 AGPL 义务的机构授权，请通过 GitHub Issues 或邮件联系。
 
-1. **本地优先、单家庭部署**：数据不出机器，默认只监听 `127.0.0.1`。医疗健康属于敏感个人信息，云端多租户不是 v1 的题。
+## 参与贡献
 
-2. **双轨索引**：纯文本 chunk 负责 "读懂叙述"，结构化指标行（`lab_result`）负责 "查得准"。只做向量检索回答不了 "我爸肌酐三年趋势"。
-
-3. **查询分流**：事实类问题走 SQL 聚合，叙述类问题走混合检索 + 重排，越界问题直接拒答。三者由 LangGraph 路由，不共用一条链路。
-
-4. **引用是产物，不是装饰**：chunk 自带 `doc_id/page/bbox/字符偏移`，模型只许引用给定句柄，服务端校验句柄真实存在且被检索到。
-
-5. **提醒的真相在数据库里**：RRULE 规则 + 物化 occurrence 表 + 轮询认领，不依赖进程内定时器，重启不丢、不重复。
-
-## 目录约定（PRD 第 3 条）
-
-每个目录都带 `README.md`（这一层干什么）与 `AGENTS.md`（改这一层怎么做）。父层只概述直接子目录，细节沉在子目录里。Markdown 是代码：契约、决策、验收先写进 `docs/`，再写代码。
-
-所有有代码的目录都带齐三份文档：`backend/`、`backend/app/`、`backend/app/api/`、`backend/app/core/`、`backend/app/store/`、`backend/app/ingest/`、`backend/app/retrieve/`、`backend/app/qa/`、`backend/app/models/`、`backend/app/settings/`、`backend/eval/`、`backend/tests/`、`frontend/`、`infra/`、`eval/`、`models/`、`scripts/`。M3 要建的包（`worker`、模型客户端）在目录出现时同步补文档，不提前建空目录。
-
-## 快速开始
-
-```bash
-cp .env.example .env                       # 然后填 FHK_SECRET_KEY：openssl rand -hex 32
-docker compose build                       # 首次构建 api 与 web 镜像
-make up                                    # db + api + web
-open http://127.0.0.1:5173                 # 首次进入初始化页：建家庭 + owner 账号
-# API 文档 http://127.0.0.1:8000/api/docs   健康检查 http://127.0.0.1:8000/healthz
-```
-
-本地开发（不用容器跑 API/前端）：
-
-```bash
-make db-up && make migrate                 # 只起数据库并建表
-make dev                                   # uvicorn :8000，热重载
-make rerank                                # 可选：重排服务 :8082（不起则问答自动降级）
-cd frontend && npm install && npm run dev  # vite :5173，/api 代理到 8000
-make test                                  # 163 个用例（集成测试需要 db-up；模型用例在 Ollama/rapidocr 不可用时自动跳过）
-```
-
-端口：web 5173、api 8000、postgres 55432（都绑 `127.0.0.1`）。`make up` 后 api 容器自己跑 `alembic upgrade head`，不用手工迁移。
-
-M3 能做的：建家庭、登录 / 登出、成员 CRUD（软删除需输入姓名确认）、按角色隔离；导入 PDF（同步解析、sha256 去重），文本层直抽或扫描件 OCR 后自动抽指标并标「待确认」、逐项校正或一键确认；问数值（确定性 SQL + 行级引用）、问叙述（向量检索 + 重排 + LLM 生成，每事实句带 [Sx]，点引用回原文那一页并高亮）；急症、诊断、用药、法律、第三方五类问题直接拒答；改写问法（如"血脂高不高"）不再依赖字面同义词；按成员看最新指标、趋势与文档时间线；设用药 / 复诊 / 检查提醒，到点进顶部铃铛，可完成 / 顺延 / 跳过；同一会话里能接「那它的参考范围呢」这类指代，切成员自动换会话。模型全部可降级：Ollama 或重排服务不在线时返回字面召回 / 模板答案并在 note 里说明，不 500。暂不支持：费用对账、agent 建议、Web Push 与静默时段、导出。
-
-最小可用闭环（M2）：导入两份不同日期的体检 PDF → 成员页看到指标趋势 → 提问 "肌酐是多少" → 追问 "那它的参考范围呢" → 设一条复诊提醒，到点从铃铛里处理。
+- 先读 [AGENTS.md](AGENTS.md) 与目标目录的 `README.md` / `AGENTS.md`。
+- 每个目录保持 `README.md` + `AGENTS.md` + `AGENTS_zh-CN.md` 三份文档同步。
+- 报告解析改动需要 fixture 与 golden 结构化输出测试；检索改动需要跑 50 条评测。
+- 不使用真实家庭数据做演示或测试；所有示例必须脱敏或合成。

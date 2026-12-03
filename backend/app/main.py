@@ -22,9 +22,9 @@ def create_app() -> FastAPI:
     configure_logging(settings.log_level)
 
     app = FastAPI(
-        title="家庭健康知识库 API",
+        title="hotpot 健康家 API",
         version=settings.version,
-        description="M0：认证与成员档案。契约见 docs/06-data-model-and-api.md。",
+        description="hotpot 健康家：本地优先的家庭健康档案 API。契约见 docs/06-data-model-and-api.md。",
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",

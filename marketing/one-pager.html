@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>hotpot 健康家 · 一页纸</title>
+    <link rel="icon" href="../brand/assets/logo-mark.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --teal: #0f766e;
+        --teal-dark: #0b5f59;
+        --teal-soft: #e2f3ef;
+        --sand: #f6c177;
+        --clay: #c2410c;
+        --ink: #132a27;
+        --muted: #52655f;
+        --paper: #fffdf8;
+        --cream: #f7f3ea;
+        --line: #d8e5e1;
+        --serif: "Songti SC", "Noto Serif SC", "STSong", serif;
+        --sans: "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #e9eeeb; color: var(--ink); font: 13px/1.65 var(--sans); -webkit-font-smoothing: antialiased; }
+      .sheet {
+        width: 210mm; min-height: 297mm; margin: 18px auto; background: var(--paper);
+        padding: 14mm 13mm 10mm; box-shadow: 0 20px 50px rgba(19, 42, 39, 0.14);
+        display: flex; flex-direction: column; position: relative; overflow: hidden;
+      }
+      .sheet::before {
+        content: ""; position: absolute; inset: 0 auto 0 0; width: 7mm;
+        background: linear-gradient(var(--teal), var(--teal-dark));
+      }
+      .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 7mm; }
+      .top img { width: 62mm; height: auto; }
+      .top .meta { text-align: right; font-size: 10px; color: var(--muted); line-height: 1.8; }
+      .eyebrow { margin: 0 0 3mm; color: var(--teal); font-weight: 800; font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; }
+      h1 { margin: 0; font: 900 12.5mm/1.06 var(--serif); letter-spacing: -0.04em; }
+      h1 em { font-style: normal; color: var(--teal); }
+      .lede { margin: 3.5mm 0 0; max-width: 150mm; font-size: 11.5px; color: var(--muted); }
+      .hero { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 6mm; align-items: end; margin-bottom: 6mm; }
+      .hero__visual { border-radius: 5mm; overflow: hidden; border: 1px solid var(--line); background: var(--cream); }
+      .hero__visual img { display: block; width: 100%; height: auto; }
+      .hero__visual figcaption { padding: 2.5mm 3mm; font-size: 8.5px; color: var(--muted); background: var(--paper); border-top: 1px solid var(--line); }
+      .pain { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; margin: 0 0 6mm; }
+      .pain div { border-top: 2px solid var(--teal); padding-top: 3mm; }
+      .pain strong { display: block; font-size: 10px; letter-spacing: 0.08em; color: var(--teal); margin-bottom: 1mm; }
+      .pain p { margin: 0; font-size: 11px; color: var(--muted); }
+      h2 { margin: 0 0 3mm; font-size: 13px; letter-spacing: 0.02em; }
+      .features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2.5mm 6mm; margin-bottom: 6mm; }
+      .feature { display: grid; grid-template-columns: 7mm 1fr; gap: 3mm; align-items: start; }
+      .feature b { display: grid; place-items: center; width: 7mm; height: 7mm; border-radius: 2mm; background: var(--teal-soft); color: var(--teal); font-size: 10px; }
+      .feature h3 { margin: 0 0 0.5mm; font-size: 11px; }
+      .feature p { margin: 0; font-size: 10.5px; color: var(--muted); line-height: 1.55; }
+      .band {
+        margin: 0 0 5mm; padding: 4mm; border-radius: 4mm; color: #fff;
+        background: linear-gradient(120deg, var(--teal-dark), var(--teal));
+        display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 5mm;
+      }
+      .band h3 { margin: 0 0 1mm; font-size: 10px; letter-spacing: 0.08em; color: #cdece7; }
+      .band p { margin: 0; font-size: 10.5px; color: #f3fffd; line-height: 1.6; }
+      .fit { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; margin: 0 0 6mm; }
+      .fit div { border: 1px solid var(--line); border-radius: 3mm; padding: 3.5mm 4mm; background: #fff; }
+      .fit h3 { margin: 0 0 2mm; font-size: 10px; color: var(--teal); letter-spacing: .06em; }
+      .fit ul { margin: 0; padding-left: 3.5mm; color: var(--muted); font-size: 9.8px; line-height: 1.65; }
+      .fit li { margin-bottom: .6mm; }
+      .bottom { display: grid; grid-template-columns: 1fr 1.1fr; gap: 6mm; margin-top: auto; }
+      .price { border: 1px solid var(--line); border-radius: 4mm; overflow: hidden; }
+      .price__head { padding: 3mm 4mm; background: var(--cream); font-weight: 800; font-size: 11px; }
+      .price__row { display: flex; justify-content: space-between; gap: 4mm; padding: 2.5mm 4mm; border-top: 1px solid var(--line); }
+      .price__row strong { font-size: 11px; }
+      .price__row span { color: var(--muted); font-size: 10px; text-align: right; }
+      .price__row b { color: var(--teal); }
+      .cta h2 { font: 800 6mm/1.15 var(--serif); letter-spacing: -0.03em; margin-bottom: 2mm; }
+      .cta p { margin: 0 0 2mm; font-size: 10.5px; color: var(--muted); }
+      .cta .url { display: block; padding: 2.5mm 3mm; background: var(--teal-soft); border-left: 1.2mm solid var(--teal); font-size: 10px; color: var(--teal-dark); word-break: break-all; }
+      .foot { margin-top: 4mm; padding-top: 3mm; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 6mm; font-size: 8px; color: var(--muted); }
+      @media print {
+        @page { size: A4; margin: 0; }
+        body { background: #fff; }
+        .sheet { margin: 0; box-shadow: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <article class="sheet">
+      <div class="top">
+        <img src="../brand/assets/logo-lockup.svg" alt="hotpot 健康家" />
+        <div class="meta">家庭健康档案<br />LOCAL-FIRST · CITATION-BACKED<br />2026-12 / V1.0</div>
+      </div>
+
+      <div class="hero">
+        <div>
+          <p class="eyebrow">Family health archive</p>
+          <h1>把家人的健康，<br />留在<em>自己家里</em>。</h1>
+          <p class="lede">体检、病历、化验、影像收进一处；能查指标、能问问题，每个答案都能回到原文那一页。默认只在本机运行，不上传云端。</p>
+        </div>
+        <figure class="hero__visual">
+          <img src="../brand/assets/og-image.png" alt="hotpot 健康家产品界面示意" />
+          <figcaption>界面为产品示意；不提供诊断或治疗建议。</figcaption>
+        </figure>
+      </div>
+
+      <div class="pain">
+        <div><strong>散</strong><p>报告在相册、微信、医院小程序、文件袋，复诊前翻半小时。</p></div>
+        <div><strong>读不懂</strong><p>化验单是表格，不是文章；通用 AI 总结得很顺，却不知道有没有编。</p></div>
+        <div><strong>不敢传</strong><p>父母的报告属于敏感信息，不想为了一个工具把全家数据交给云端。</p></div>
+      </div>
+
+      <h2>一套家庭档案，四个关键时刻</h2>
+      <div class="features">
+        <div class="feature"><b>01</b><div><h3>收得进</h3><p>PDF、扫描件、手机图片；OCR 后自动抽指标，逐项确认再入库。</p></div></div>
+        <div class="feature"><b>02</b><div><h3>看得清</h3><p>肌酐、血糖、血脂按时间排成趋势，参考范围来自原报告，不猜。</p></div></div>
+        <div class="feature"><b>03</b><div><h3>问得出</h3><p>问数值走 SQL，问叙述走混合检索；多轮追问能接住“那参考范围呢”。</p></div></div>
+        <div class="feature"><b>04</b><div><h3>追得回</h3><p>每个事实句带 S1/S2，点开回到原报告页码与高亮；没证据就说没有。</p></div></div>
+      </div>
+
+      <div class="band">
+        <div><h3>本地优先</h3><p>默认只监听 127.0.0.1，不登录云账号，不做遥测；公网模型默认关闭。</p></div>
+        <div><h3>家庭权限</h3><p>owner / member / viewer 三类角色；成年成员默认看不到彼此明细。</p></div>
+        <div><h3>医疗边界</h3><p>不诊断、不开药、不调剂量、不排除急症；固定拒答并引导就医。</p></div>
+      </div>
+
+      <div class="fit">
+        <div>
+          <h3>适合</h3>
+          <ul>
+            <li>父母有慢病、每年多次复诊/化验的家庭。</li>
+            <li>异地子女：父母在老家，自己在外地。</li>
+            <li>愿意本地部署、在意隐私的技术型家庭。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>不适合</h3>
+          <ul>
+            <li>想要 AI 诊断、开药或调整剂量。</li>
+            <li>需要医院 HIS、医保结算、医生工作站。</li>
+            <li>只想要一个网盘，不打算导入和提问。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="bottom">
+        <div class="price">
+          <div class="price__head">首发建议价</div>
+          <div class="price__row"><strong>开源自部署</strong><b>¥0</b></div>
+          <div class="price__row"><span>家庭安心版 · 最多 8 位成员</span><b>¥299/年</b></div>
+          <div class="price__row"><span>含安装协助、更新与优先支持</span><span>30 天可退</span></div>
+          <div class="price__row"><span>机构本地部署</span><b>按需报价</b></div>
+        </div>
+        <div class="cta">
+          <h2>先试用，再决定。</h2>
+          <p>开源版可自己部署；家庭版含 1 次远程安装协助。把父母最近一份报告导进来，问一句“肌酐是多少”，10 分钟就知道适不适合。</p>
+          <span class="url">https://dada-liu.github.io/hotpot-health-family/</span>
+          <p style="margin-top:2mm">GitHub: Dada-liu/hotpot-health-family · 合作：[邮箱]</p>
+        </div>
+      </div>
+
+      <div class="foot">
+        <span>hotpot 健康家不提供诊断或治疗建议；如有不适，请及时就医。</span>
+        <span>价格为首发建议价，最终以正式报价为准。</span>
+      </div>
+    </article>
+  </body>
+</html>

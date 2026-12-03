@@ -173,8 +173,12 @@ async function logout() {
   <div v-else class="app">
     <aside class="sidebar">
       <div class="brand">
-        <span class="brand__name">家庭健康知识库</span>
-        <span class="brand__sub">本地档案 · 引用可回溯</span>
+        <img class="brand__mark" :src="'/logo-mark.svg'" alt="" width="34" height="34" />
+        <div class="brand__text">
+          <span class="brand__eyebrow">hotpot</span>
+          <span class="brand__name">健康家</span>
+          <span class="brand__sub">家庭健康档案</span>
+        </div>
       </div>
 
       <nav class="nav" aria-label="主导航">

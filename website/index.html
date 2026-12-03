@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>hotpot 健康家 · 把家人的健康，留在自己家里</title>
+    <meta
+      name="description"
+      content="hotpot 健康家是一款本地优先的家庭健康档案：体检报告、病历、检查指标、趋势和用药提醒，收在一个能问出答案、也能点回原文的地方。"
+    />
+    <meta name="theme-color" content="#0f766e" />
+    <link rel="canonical" href="https://dada-liu.github.io/hotpot-health-family/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://dada-liu.github.io/hotpot-health-family/" />
+    <meta property="og:title" content="hotpot 健康家 · 家庭健康档案" />
+    <meta
+      property="og:description"
+      content="把家人的健康，留在自己家里。本地优先、引用可回溯的家庭健康档案。"
+    />
+    <meta property="og:image" content="https://dada-liu.github.io/hotpot-health-family/assets/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="hotpot 健康家 · 家庭健康档案" />
+    <meta name="twitter:description" content="把家人的健康，留在自己家里。本地优先、引用可回溯的家庭健康档案。" />
+    <meta name="twitter:image" content="https://dada-liu.github.io/hotpot-health-family/assets/og-image.png" />
+    <link rel="icon" href="./assets/logo-mark.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">跳到正文</a>
+
+    <header class="site-head">
+      <div class="wrap head-inner">
+        <a class="brand" href="./" aria-label="hotpot 健康家首页">
+          <img src="./assets/logo-mark.svg" alt="" width="38" height="38" />
+          <span class="brand-type"><small>hotpot</small>健康家</span>
+        </a>
+        <nav class="site-nav" aria-label="主导航">
+          <a href="#why">为什么</a>
+          <a href="#features">功能</a>
+          <a href="#privacy">隐私</a>
+          <a href="#pricing">价格</a>
+          <a href="#faq">常见问题</a>
+        </nav>
+        <a class="btn btn-ghost head-cta" href="https://github.com/Dada-liu/hotpot-health-family" rel="noreferrer">
+          在 GitHub 查看
+        </a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="hero-grid" aria-hidden="true"></div>
+        <div class="wrap hero-inner">
+          <div class="hero-copy">
+            <p class="eyebrow"><span></span>LOCAL-FIRST FAMILY HEALTH ARCHIVE</p>
+            <h1>把家人的健康，<br />留在<em>自己家里</em>。</h1>
+            <p class="hero-lede">
+              体检报告、门诊病历、检查指标、用药提醒，收进一个能问出答案、也能点回原文的家庭健康档案。
+            </p>
+            <div class="hero-actions">
+              <a class="btn btn-primary" href="https://github.com/Dada-liu/hotpot-health-family" rel="noreferrer">
+                查看部署方式
+              </a>
+              <a class="btn btn-quiet" href="#features">了解产品功能 <span aria-hidden="true">↓</span></a>
+            </div>
+            <ul class="hero-points" aria-label="产品特点">
+              <li>无需云账号</li>
+              <li>数据留在本机</li>
+              <li>每个结论可回溯</li>
+            </ul>
+          </div>
+
+          <div class="hero-demo" aria-label="产品界面示意">
+            <div class="demo-window">
+              <div class="demo-bar">
+                <span class="demo-dots"><i></i><i></i><i></i></span>
+                <span class="demo-addr">health.local / 家庭成员</span>
+                <span class="demo-live">仅本机</span>
+              </div>
+              <div class="demo-body">
+                <aside class="demo-side">
+                  <div class="demo-logo"><img src="./assets/logo-mark.svg" alt="" /></div>
+                  <span class="demo-nav is-on">家庭成员</span>
+                  <span class="demo-nav">文档库</span>
+                  <span class="demo-nav">问答</span>
+                  <span class="demo-nav">提醒</span>
+                  <div class="demo-side-foot">本地档案<br />引用可回溯</div>
+                </aside>
+                <div class="demo-main">
+                  <div class="demo-title">
+                    <div>
+                      <p class="demo-kicker">家庭成员 / 健康概览</p>
+                      <h2>王建国</h2>
+                      <p class="demo-sub">父亲 · 62 岁 · 12 份资料 · 最近更新 3 天前</p>
+                    </div>
+                    <span class="demo-badge">近 3 年</span>
+                  </div>
+                  <div class="demo-kpis">
+                    <div><strong>98<small>/61</small></strong><span>血压 mmHg</span></div>
+                    <div><strong>5.6<small>mmol/L</small></strong><span>空腹血糖</span></div>
+                    <div><strong>5.1<small>mmol/L</small></strong><span>总胆固醇</span></div>
+                  </div>
+                  <div class="demo-panel">
+                    <div class="demo-panel-head"><span>肌酐趋势</span><b>参考 57–111</b></div>
+                    <svg viewBox="0 0 420 82" preserveAspectRatio="none" aria-hidden="true">
+                      <path d="M0 58H420M0 28H420" stroke="#DCEAE6" stroke-width="1" stroke-dasharray="4 5" />
+                      <path d="M0 62C36 58 58 54 84 53S128 45 154 46S198 38 226 41S270 32 298 35S350 26 378 28S408 24 420 23V82H0Z" fill="#0f766e14" />
+                      <path d="M0 62C36 58 58 54 84 53S128 45 154 46S198 38 226 41S270 32 298 35S350 26 378 28S408 24 420 23" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linecap="round" />
+                    </svg>
+                  </div>
+                  <div class="demo-answer">
+                    <p>“我爸最近三年的肌酐趋势怎么样？”</p>
+                    <strong>最近一次 98 µmol/L，较三年前下降 6，仍在参考范围内。</strong>
+                    <span class="cite">S1</span><span class="cite">S2</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="demo-note note-a"><b>原文可回溯</b><span>点 S1 跳回报告那一页</span></div>
+            <div class="demo-note note-b"><b>数据不出机器</b><span>默认只监听 127.0.0.1</span></div>
+          </div>
+        </div>
+        <p class="hero-disclaimer">界面为产品示意；hotpot 健康家不提供诊断或治疗建议。</p>
+      </section>
+
+      <section class="strip" aria-label="核心理念">
+        <div class="wrap strip-inner">
+          <span>一份家庭档案</span><i></i><span>一条可验证的证据链</span><i></i><span>一个只属于你家的答案</span>
+        </div>
+      </section>
+
+      <section class="section" id="why">
+        <div class="wrap">
+          <div class="section-head">
+            <p class="eyebrow"><span></span>WHY NOW</p>
+            <h2>报告越来越多，<br />家里的健康记忆却越来越散。</h2>
+            <p>
+              体检在体检中心，复诊在医院小程序，片子存在相册，药盒在抽屉里。真正需要回答“这几年到底怎么样”的时候，信息又回到各自为政。
+            </p>
+          </div>
+          <div class="pain-grid">
+            <article class="pain">
+              <span class="pain-no">01</span>
+              <h3>找得到，但拼不起来</h3>
+              <p>报告是一页页 PDF，指标是一次次数字。想比较三年趋势，只能人工翻、手抄、再对照。</p>
+            </article>
+            <article class="pain">
+              <span class="pain-no">02</span>
+              <h3>搜得到，但不敢信</h3>
+              <p>通用 AI 可以聊健康，却给不出“这句话来自哪份报告哪一页”。没有证据的答案，不敢用于家人。</p>
+            </article>
+            <article class="pain">
+              <span class="pain-no">03</span>
+              <h3>存得下，但不安心</h3>
+              <p>医疗资料是敏感个人信息。上传到多租户云盘，意味着把全家的健康叙事交给别人保管。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-tint" id="features">
+        <div class="wrap">
+          <div class="section-head split">
+            <div>
+              <p class="eyebrow"><span></span>WHAT IT DOES</p>
+              <h2>不是又一个聊天框，<br />是家里的健康档案室。</h2>
+            </div>
+            <p class="head-aside">
+              从一份报告开始，到一次可验证的提问。每个功能都围绕同一件事：让家庭健康信息可找、可读、可追溯。
+            </p>
+          </div>
+
+          <div class="steps">
+            <article class="step">
+              <span>01</span>
+              <h3>导入</h3>
+              <p>PDF、扫描件、手机拍照的 JPG/PNG/HEIC，拖进来就能归档。</p>
+            </article>
+            <article class="step">
+              <span>02</span>
+              <h3>拆出指标</h3>
+              <p>报告文本、检验数值、参考范围、原文位置，一起结构化保存。</p>
+            </article>
+            <article class="step">
+              <span>03</span>
+              <h3>问出答案</h3>
+              <p>事实问题走指标聚合，叙述问题走检索与重排，答案附原文引用。</p>
+            </article>
+            <article class="step">
+              <span>04</span>
+              <h3>按时提醒</h3>
+              <p>用药、复诊、检查设成固定节奏，到点在应用内提示。</p>
+            </article>
+          </div>
+
+          <div class="feature-grid">
+            <article class="feature feature-wide">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H19v14H6.5A2.5 2.5 0 0 1 4 16.5v-9Z"/><path d="M4 8h5v8H4M12 8h4M12 11h4M12 14h3"/></svg>
+              </div>
+              <h3>一家人的统一档案</h3>
+              <p>成员、报告、指标、提醒各自有归属。多成员家庭不用在多个文件夹之间来回找。</p>
+              <ul><li>体检 / 门诊 / 住院 / 检验</li><li>PDF 与常见图片格式</li><li>原件、页图、结构化指标并存</li></ul>
+            </article>
+            <article class="feature">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7"/></svg>
+              </div>
+              <h3>指标会变成趋势</h3>
+              <p>同一个指标跨报告对齐，参考范围保留。肌酐、血糖、胆固醇的变化，一眼看到。</p>
+            </article>
+            <article class="feature">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M5 5h14v11H9l-4 3V5Z"/><path d="M8 9h8M8 12h5"/></svg>
+              </div>
+              <h3>答案带证据</h3>
+              <p>每条结论附 S1、S2 引用，点开回到原文页和行。没有依据时明确说不知道。</p>
+            </article>
+            <article class="feature">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 11c0 5.6-7 10-7 10Z"/></svg>
+              </div>
+              <h3>提醒跟着家庭节奏</h3>
+              <p>按天、按周、按间隔设置。到点出现在提醒页与铃铛，处理完自动消失。</p>
+            </article>
+            <article class="feature">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+              </div>
+              <h3>权限与本地边界</h3>
+              <p>owner 维护档案与模型配置，member 只看自家，viewer 只读。默认禁止公网模型端点。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section privacy" id="privacy">
+        <div class="wrap privacy-inner">
+          <div class="privacy-copy">
+            <p class="eyebrow"><span></span>PRIVACY BY ARCHITECTURE</p>
+            <h2>隐私不是一句承诺，<br />是部署方式本身。</h2>
+            <p>
+              hotpot 健康家按单家庭、本地优先设计。浏览器、API、数据库、文件与本地模型都在你自己的机器上；云端模型默认关闭，需要显式开启并自行承担外发风险。
+            </p>
+            <ul class="checklist">
+              <li><b>默认只监听 127.0.0.1</b><span>不是公网服务，不需要云账号。</span></li>
+              <li><b>原件与索引都在本地</b><span>Postgres/pgvector、报告文件、页图缓存。</span></li>
+              <li><b>外发有硬开关</b><span>公网模型端点默认禁止，配置页红字提示。</span></li>
+              <li><b>删除是可执行的</b><span>删成员会连同报告与索引一起清理。</span></li>
+            </ul>
+          </div>
+          <div class="arch" aria-label="本地优先架构示意">
+            <div class="arch-row">
+              <span class="arch-node">浏览器</span><span class="arch-arrow">→</span><span class="arch-node">本机 API</span>
+            </div>
+            <div class="arch-line"></div>
+            <div class="arch-grid">
+              <span class="arch-node small">Postgres<br /><i>pgvector</i></span>
+              <span class="arch-node small">报告文件<br /><i>原件 / 页图</i></span>
+              <span class="arch-node small">本地模型<br /><i>嵌入 / 重排 / LLM</i></span>
+            </div>
+            <div class="arch-boundary"><span>你的机器</span></div>
+            <div class="arch-outside">互联网 / 第三方模型 <b>默认关闭</b></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="scenes">
+        <div class="wrap">
+          <div class="section-head">
+            <p class="eyebrow"><span></span>WHO IT IS FOR</p>
+            <h2>给那些“家里的事，我来管”的人。</h2>
+          </div>
+          <div class="scene-grid">
+            <article class="scene">
+              <span class="scene-tag">三明治一代</span>
+              <h3>上有父母，下有孩子</h3>
+              <p>父母的慢病复查、孩子的体检疫苗、自己的年度体检，终于有一个共同的时间线。</p>
+            </article>
+            <article class="scene">
+              <span class="scene-tag">慢病家庭</span>
+              <h3>需要长期看趋势</h3>
+              <p>不只看“这次高不高”，还要看“这三年怎么变”。指标、参考范围、报告原文放在一起。</p>
+            </article>
+            <article class="scene">
+              <span class="scene-tag">隐私敏感</span>
+              <h3>不想把病历上传云端</h3>
+              <p>可以完全本地部署，模型也跑在自己的机器上；是否外发由你决定。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section pricing" id="pricing">
+        <div class="wrap">
+          <div class="section-head split">
+            <div>
+              <p class="eyebrow"><span></span>PRICING</p>
+              <h2>先让一个家庭用起来。</h2>
+            </div>
+            <p class="head-aside">开源版可自行部署；家庭安心版与机构版提供安装、迁移和持续支持。以下为首发建议价，正式报价以合同为准。</p>
+          </div>
+          <div class="price-grid">
+            <article class="price-card">
+              <p class="price-name">开源自部署</p>
+              <p class="price"><span>¥</span>0</p>
+              <p class="price-note">永久 / 自己维护</p>
+              <ul>
+                <li>完整产品代码</li>
+                <li>本地模型接入</li>
+                <li>Docker Compose 部署</li>
+                <li>社区 Issue 支持</li>
+              </ul>
+              <a class="btn btn-quiet full" href="https://github.com/Dada-liu/hotpot-health-family" rel="noreferrer">查看仓库</a>
+            </article>
+            <article class="price-card featured">
+              <span class="price-flag">首发推荐</span>
+              <p class="price-name">家庭安心版</p>
+              <p class="price"><span>¥</span>299<span class="per">/ 年</span></p>
+              <p class="price-note">一个家庭 / 最多 8 位成员</p>
+              <ul>
+                <li>远程安装与升级指导</li>
+                <li>备份、迁移、恢复演练</li>
+                <li>模型与检索参数调优</li>
+                <li>工作日优先支持</li>
+              </ul>
+              <a class="btn btn-primary full" href="https://github.com/Dada-liu/hotpot-health-family/issues/new" rel="noreferrer">预约演示</a>
+            </article>
+            <article class="price-card">
+              <p class="price-name">机构部署</p>
+              <p class="price price-custom">按需</p>
+              <p class="price-note">诊所 / 养老机构 / 健康管理团队</p>
+              <ul>
+                <li>内网私有化部署</li>
+                <li>多家庭与权限方案</li>
+                <li>数据迁移与培训</li>
+                <li>年度运维支持</li>
+              </ul>
+              <a class="btn btn-quiet full" href="https://github.com/Dada-liu/hotpot-health-family/issues/new" rel="noreferrer">联系我们</a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-tint" id="faq">
+        <div class="wrap faq-wrap">
+          <div class="section-head">
+            <p class="eyebrow"><span></span>FAQ</p>
+            <h2>你可能想先问清楚。</h2>
+          </div>
+          <div class="faq-list">
+            <details>
+              <summary>数据会上传到云端吗？</summary>
+              <p>默认不会。应用按单家庭本地部署，数据存放在你自己的机器上。只有你显式配置公网模型端点并开启允许外发时，相关文本才可能离开本机。</p>
+            </details>
+            <details>
+              <summary>支持哪些报告格式？</summary>
+              <p>PDF，以及 JPG、PNG、WebP、BMP、TIFF、HEIC/HEIF 图片。扫描件和手机拍照会转成 PDF 后走 OCR，单份默认不超过 25MB。</p>
+            </details>
+            <details>
+              <summary>能用 ChatGPT 或其他云端模型吗？</summary>
+              <p>可以配置 OpenAI 兼容端点，但默认被禁用；开启前需要理解档案文本外发的风险。推荐使用本机 Ollama 或局域网模型。</p>
+            </details>
+            <details>
+              <summary>它能替代医生吗？</summary>
+              <p>不能。hotpot 健康家只做档案整理、检索与提醒，不提供诊断、处方或治疗建议。任何医疗决策请咨询专业医生。</p>
+            </details>
+            <details>
+              <summary>家里其他人能一起用吗？</summary>
+              <p>可以。owner 维护家庭档案与模型设置，member 可查看和编辑自己的资料，viewer 只读。具体权限矩阵见项目文档。</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section class="final-cta">
+        <div class="wrap final-inner">
+          <img src="./assets/logo-mark.svg" alt="" width="54" height="54" />
+          <div>
+            <p class="eyebrow"><span></span>START SMALL, STAY LOCAL</p>
+            <h2>从一份报告开始，<br />给家里建一份健康档案。</h2>
+          </div>
+          <div class="final-actions">
+            <a class="btn btn-primary" href="https://github.com/Dada-liu/hotpot-health-family" rel="noreferrer">查看部署方式</a>
+            <a class="btn btn-quiet" href="https://github.com/Dada-liu/hotpot-health-family/issues/new" rel="noreferrer">预约演示</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-foot">
+      <div class="wrap foot-inner">
+        <div class="brand">
+          <img src="./assets/logo-mark.svg" alt="" width="30" height="30" />
+          <span class="brand-type"><small>hotpot</small>健康家</span>
+        </div>
+        <p>本地优先的家庭健康档案 · 不提供诊断或治疗建议</p>
+        <div class="foot-links">
+          <a href="https://github.com/Dada-liu/hotpot-health-family" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/Dada-liu/hotpot-health-family/issues" rel="noreferrer">反馈</a>
+          <a href="#main">回到顶部</a>
+        </div>
+      </div>
+    </footer>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

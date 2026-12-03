@@ -2,6 +2,8 @@
 
 状态：v0.1
 
+产品名：**hotpot 健康家**（`hotpot` 小写；主标语“把家人的健康，留在自己家里。”）
+
 输入依据：[../PRD.md](../PRD.md)
 
 下游文档：[02-community-research.md](02-community-research.md)、[03-architecture.md](03-architecture.md)、[05-retrieval-and-qa.md](05-retrieval-and-qa.md)、[07-scheduling.md](07-scheduling.md)

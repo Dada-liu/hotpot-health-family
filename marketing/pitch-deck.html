@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>hotpot 健康家 · 合作推介</title>
+    <link rel="icon" href="../brand/assets/logo-mark.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --teal: #0f766e;
+        --teal-dark: #0b5f59;
+        --teal-deep: #073f3b;
+        --teal-soft: #e2f3ef;
+        --sand: #f6c177;
+        --clay: #c2410c;
+        --ink: #132a27;
+        --muted: #52655f;
+        --paper: #fffdf8;
+        --cream: #f7f3ea;
+        --line: #d8e5e1;
+        --serif: "Songti SC", "Noto Serif SC", "STSong", serif;
+        --sans: "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: #0a1f1d; overflow: hidden; font-family: var(--sans); color: var(--ink); }
+      .stage { position: fixed; inset: 0; display: grid; place-items: center; }
+      .deck { width: 1280px; height: 720px; position: relative; transform-origin: center center; background: var(--paper); box-shadow: 0 30px 90px rgba(0,0,0,.4); overflow: hidden; }
+      .slide {
+        position: absolute; inset: 0; padding: 64px 72px; background: var(--paper);
+        display: none; flex-direction: column; overflow: hidden;
+      }
+      .slide.is-active { display: flex; }
+      .slide--dark { background: var(--teal-deep); color: #f6fffc; }
+      .slide--cream { background: var(--cream); }
+      .kicker { margin: 0 0 14px; display: flex; align-items: center; gap: 10px; color: var(--teal); font-size: 11px; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; }
+      .kicker::before { content: ""; width: 24px; height: 2px; background: currentColor; }
+      .slide--dark .kicker { color: var(--sand); }
+      h1, h2, h3 { margin: 0; letter-spacing: -.035em; line-height: 1.1; }
+      h1 { font: 900 70px/1.02 var(--serif); }
+      h2 { font: 800 48px/1.12 var(--serif); }
+      h3 { font-size: 18px; letter-spacing: -.01em; }
+      p { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.7; }
+      .slide--dark p { color: #b9d8d2; }
+      .num { font: 800 12px/1 var(--sans); color: var(--teal); letter-spacing: .12em; }
+      .footline { position: absolute; left: 72px; right: 72px; bottom: 28px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(15,118,110,.18); padding-top: 12px; color: #7b8f89; font-size: 10px; letter-spacing: .06em; }
+      .slide--dark .footline { border-color: rgba(255,255,255,.16); color: #7da9a2; }
+      .brandline { display: flex; align-items: center; gap: 10px; }
+      .brandline img { width: 130px; }
+      .brandline span { font-size: 10px; color: #7b8f89; letter-spacing: .12em; }
+      .cover { justify-content: space-between; padding-top: 54px; }
+      .cover__top { display: flex; justify-content: space-between; align-items: flex-start; }
+      .cover__top img { width: 220px; }
+      .cover__top .tag { font-size: 10px; letter-spacing: .16em; color: #8fc7be; text-align: right; line-height: 1.8; }
+      .cover__main { max-width: 900px; }
+      .cover h1 { color: #fff; font-size: 88px; }
+      .cover h1 em { color: var(--sand); font-style: normal; }
+      .cover__main p { color: #b9d8d2; font-size: 19px; max-width: 680px; margin-top: 22px; }
+      .cover__bottom { display: flex; justify-content: space-between; gap: 30px; align-items: flex-end; }
+      .cover__bottom .meta { font-size: 11px; color: #8fc7be; line-height: 1.9; }
+      .cover__bottom .pill { padding: 9px 14px; border: 1px solid rgba(246,193,119,.45); border-radius: 999px; color: var(--sand); font-size: 11px; letter-spacing: .08em; }
+      .two { display: grid; grid-template-columns: 1.05fr .95fr; gap: 56px; flex: 1; align-items: center; }
+      .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+      .card { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 24px; }
+      .card--soft { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.16); }
+      .card h3 { margin-bottom: 8px; }
+      .card p { font-size: 14px; line-height: 1.65; }
+      .bigquote { font: 700 34px/1.4 var(--serif); letter-spacing: -.02em; color: var(--ink); }
+      .slide--dark .bigquote { color: #fff; }
+      .stat { font: 900 72px/1 var(--serif); color: var(--teal); letter-spacing: -.04em; }
+      .stat small { display: block; margin-top: 10px; font: 500 13px/1.6 var(--sans); letter-spacing: 0; color: var(--muted); }
+      .slide--dark .stat { color: var(--sand); }
+      .slide--dark .stat small { color: #9cc7c0; }
+      .list { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+      .list li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
+      .list li b { color: var(--teal); font-size: 12px; padding-top: 2px; }
+      .slide--dark .list li { color: #b9d8d2; }
+      .slide--dark .list li b { color: var(--sand); }
+      .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 26px; }
+      .flow div { position: relative; padding: 22px 18px; border-radius: 16px; background: var(--cream); border: 1px solid var(--line); }
+      .flow div::after { content: "→"; position: absolute; right: -12px; top: 50%; transform: translateY(-50%); color: var(--teal); font-weight: 800; }
+      .flow div:last-child::after { display: none; }
+      .flow b { display: block; color: var(--teal); font-size: 11px; letter-spacing: .1em; margin-bottom: 8px; }
+      .flow h3 { font-size: 17px; margin-bottom: 6px; }
+      .flow p { font-size: 12.5px; line-height: 1.55; }
+      .slide--product h2 { font-size: 42px; }
+      .slide--product .flow { margin-top: 18px; }
+      .slide--product .flow div { padding: 16px 15px; }
+      .slide--product .two { margin-top: 18px; }
+      .mock { border-radius: 18px; overflow: hidden; border: 1px solid #cfe0dc; box-shadow: 0 20px 50px rgba(15,118,110,.14); background: #fff; }
+      .mock__bar { height: 34px; background: var(--teal); display: flex; align-items: center; gap: 6px; padding: 0 12px; }
+      .mock__bar i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.55); }
+      .mock__bar span { margin-left: 8px; font-size: 9px; color: #d9f2ee; }
+      .mock__body { display: grid; grid-template-columns: 108px 1fr; min-height: 204px; }
+      .mock__side { background: #f6faf8; border-right: 1px solid var(--line); padding: 14px 10px; }
+      .mock__side div { font-size: 9px; color: var(--muted); padding: 6px 8px; border-radius: 6px; margin-bottom: 4px; }
+      .mock__side div.on { background: var(--teal-soft); color: var(--teal); font-weight: 700; }
+      .mock__main { padding: 11px 14px; }
+      .mock__main h4 { margin: 0 0 3px; font-size: 16px; }
+      .mock__main .sub { font-size: 9px; color: var(--muted); margin-bottom: 12px; }
+      .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .metrics div { border: 1px solid var(--line); border-radius: 9px; padding: 7px 8px; }
+      .metrics b { display: block; font-size: 17px; color: var(--ink); }
+      .metrics span { font-size: 8px; color: var(--muted); }
+      .chart { margin-top: 10px; border: 1px solid var(--line); border-radius: 9px; padding: 10px; }
+      .chart svg { width: 100%; height: 42px; display: block; }
+      .cite { margin-top: 6px; background: var(--teal-soft); border-left: 3px solid var(--teal); border-radius: 6px; padding: 7px 9px; font-size: 8.5px; color: var(--teal-dark); line-height: 1.6; }
+      .cite b { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 3px; margin-right: 3px; border-radius: 4px; background: var(--teal); color: #fff; font-size: 8px; }
+      .diagram { flex: 1; display: grid; grid-template-columns: 1fr 90px 1fr; gap: 18px; align-items: center; margin-top: 24px; }
+      .box { border: 1px solid rgba(255,255,255,.22); border-radius: 18px; padding: 24px; background: rgba(255,255,255,.05); }
+      .box h3 { color: #fff; margin-bottom: 10px; }
+      .box p { font-size: 13px; }
+      .box--local { border-color: rgba(246,193,119,.5); }
+      .box--cloud { opacity: .55; }
+      .box--cloud h3 { text-decoration: line-through; text-decoration-color: var(--clay); }
+      .arrow { text-align: center; color: var(--sand); font-size: 11px; line-height: 1.6; }
+      .arrow b { display: block; font-size: 26px; }
+      .pricegrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 26px; }
+      .price { border: 1px solid var(--line); border-radius: 18px; padding: 24px; background: #fff; display: flex; flex-direction: column; }
+      .price--hero { border-color: var(--teal); box-shadow: 0 16px 40px rgba(15,118,110,.12); }
+      .price .tier { font-size: 12px; font-weight: 800; color: var(--teal); letter-spacing: .06em; }
+      .price .amount { font: 900 38px/1 var(--serif); margin: 12px 0 6px; letter-spacing: -.04em; }
+      .price .amount small { font: 500 11px/1 var(--sans); color: var(--muted); letter-spacing: 0; }
+      .price p { font-size: 12.5px; line-height: 1.6; }
+      .price .note { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); font-size: 10px; color: var(--muted); }
+      .channels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 24px; }
+      .channel { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+      .channel .n { font-size: 10px; font-weight: 800; color: var(--teal); letter-spacing: .1em; }
+      .channel h3 { font-size: 16px; margin: 8px 0 6px; }
+      .channel p { font-size: 12px; line-height: 1.6; }
+      .timeline { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 22px; }
+      .timeline div { border-top: 3px solid var(--teal); padding-top: 12px; }
+      .timeline b { display: block; color: var(--teal); font-size: 11px; margin-bottom: 4px; }
+      .timeline p { font-size: 12px; }
+      .ask { display: grid; grid-template-columns: 1fr .9fr; gap: 40px; flex: 1; align-items: center; }
+      .askbox { background: var(--teal); color: #fff; border-radius: 22px; padding: 32px; }
+      .askbox h3 { color: #fff; font-size: 22px; margin-bottom: 10px; }
+      .askbox p { color: #cdece7; font-size: 13.5px; }
+      .askbox .url { margin-top: 18px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,.25); font-size: 11px; color: var(--sand); word-break: break-all; }
+      .closing { margin-top: 22px; padding: 16px 20px; border-top: 1px solid var(--line); display: flex; gap: 18px; align-items: baseline; }
+      .closing b { flex: 0 0 auto; color: var(--teal); font-size: 11px; letter-spacing: .08em; }
+      .closing span { color: var(--muted); font-size: 14px; line-height: 1.6; }
+      .slide--dark .closing { border-color: rgba(255,255,255,.18); }
+      .slide--dark .closing b { color: var(--sand); }
+      .slide--dark .closing span { color: #b9d8d2; }
+      .funnel { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: auto; margin-bottom: 34px; }
+      .funnel div { border-top: 3px solid var(--teal); padding-top: 10px; }
+      .funnel b { display: block; font: 900 27px/1 var(--serif); color: var(--teal); letter-spacing: -.03em; }
+      .funnel span { display: block; margin-top: 4px; font-size: 10px; color: var(--muted); }
+      .nav { position: fixed; right: 20px; bottom: 18px; display: flex; align-items: center; gap: 10px; color: #9fc4bd; font-size: 11px; z-index: 10; }
+      .nav button { width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); color: #fff; cursor: pointer; font-size: 14px; }
+      .nav button:hover { background: rgba(255,255,255,.18); }
+      .progress { position: fixed; left: 0; top: 0; height: 3px; background: var(--sand); z-index: 11; transition: width .2s; }
+      @media print {
+        @page { size: 1280px 720px; margin: 0; }
+        html, body { overflow: visible; background: #fff; height: auto; }
+        .stage { position: static; display: block; }
+        .deck { transform: none !important; width: 1280px; height: auto; box-shadow: none; }
+        .slide { position: relative; display: flex !important; width: 1280px; height: 720px; page-break-after: always; break-after: page; }
+        .nav, .progress { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="progress" id="progress"></div>
+    <div class="stage">
+      <div class="deck" id="deck">
+        <section class="slide slide--dark cover is-active">
+          <div class="cover__top">
+            <img src="../brand/assets/logo-lockup-inverse.svg" alt="hotpot 健康家" />
+            <div class="tag">LOCAL-FIRST<br />FAMILY HEALTH ARCHIVE<br />2026-12</div>
+          </div>
+          <div class="cover__main">
+            <p class="kicker">合作推介 / 不是另一个健康 App</p>
+            <h1>把家人的健康，<br />留在<em>自己家里</em>。</h1>
+            <p>体检、病历、化验、影像收进一处；能查指标、能问问题，每个答案都能回到原文。默认只在本机运行。</p>
+          </div>
+          <div class="cover__bottom">
+            <div class="meta">hotpot 健康家 · 家庭健康档案<br />不提供诊断或治疗建议</div>
+            <div class="pill">首发建议版 · 2026</div>
+          </div>
+        </section>
+
+        <section class="slide">
+          <p class="kicker">01 / 问题</p>
+          <h2>一个家庭每年产生几十份报告，<br />却没有一个地方放得下“时间”。</h2>
+          <div class="two" style="margin-top:26px">
+            <div>
+              <p style="font-size:17px;color:var(--ink)">报告不是不存在，是散落在五个地方：</p>
+              <ul class="list" style="margin-top:16px">
+                <li><b>01</b><span>手机相册：拍完就沉底，模糊、缺页、没有日期。</span></li>
+                <li><b>02</b><span>微信收藏/文件传输：换手机就丢，搜不到指标。</span></li>
+                <li><b>03</b><span>医院小程序：只管本院，跨院、跨年拼不起来。</span></li>
+                <li><b>04</b><span>纸质文件袋：复诊要带，翻半小时，常常带错。</span></li>
+                <li><b>05</b><span>通用 AI：总结得很顺，但不知道它有没有编。</span></li>
+              </ul>
+            </div>
+            <div>
+              <div class="stat">20+<small>一个慢病家庭一年产生的报告/单据数量级</small></div>
+              <div class="stat" style="margin-top:30px;color:var(--clay)">3 年<small>医生最常问的对比窗口；大多数家庭拿不出来</small></div>
+            </div>
+          </div>
+          <div class="closing"><b>结论</b><span>问题不是“再做一个 App”，是“把档案放回时间里”。</span></div>
+          <div class="footline"><span>hotpot 健康家</span><span>02 / 10</span></div>
+        </section>
+
+        <section class="slide slide--cream">
+          <p class="kicker">02 / 为什么现在</p>
+          <h2>三件事同时发生了。</h2>
+          <div class="three" style="margin-top:34px">
+            <div class="card"><div class="num">01</div><h3 style="margin-top:14px">老龄化与慢病</h3><p>中国 60 岁及以上人口已超过 3 亿。慢病复诊、化验、影像成为家庭常态，报告量持续上升。</p></div>
+            <div class="card"><div class="num">02</div><h3 style="margin-top:14px">报告全面电子化</h3><p>PDF、手机拍照、医院小程序成为主要载体，但跨院、跨年仍不可整合。</p></div>
+            <div class="card"><div class="num">03</div><h3 style="margin-top:14px">本地 AI 可用</h3><p>OCR、向量检索、本地大模型已经能在个人电脑上跑，隐私与可用性第一次不冲突。</p></div>
+          </div>
+          <div style="margin-top:30px;padding:22px 26px;background:#fff;border-left:4px solid var(--sand);border-radius:0 14px 14px 0">
+            <div class="bigquote">“医生问上次肌酐多少，我翻了 20 分钟相册。”</div>
+            <p style="margin-top:8px;font-size:12px">—— 来自种子用户访谈的典型场景，已匿名化</p>
+          </div>
+          <div class="closing"><b>所以</b><span>三件事第一次同时成立：本地能跑、报告能读、家庭愿意为“省心”付费。</span></div>
+          <div class="footline"><span>hotpot 健康家</span><span>03 / 10</span></div>
+        </section>
+
+        <section class="slide slide--product">
+          <p class="kicker">03 / 产品</p>
+          <h2>不是“上传报告问 AI”，<br />是把家庭档案做成一条可验证的链路。</h2>
+          <div class="flow">
+            <div><b>01</b><h3>收进来</h3><p>PDF、扫描件、手机图片；OCR 后抽指标，逐项确认。</p></div>
+            <div><b>02</b><h3>结构化</h3><p>指标行 + 原文 chunk 双轨索引；趋势与参考范围来自原报告。</p></div>
+            <div><b>03</b><h3>问得出</h3><p>数值走 SQL，叙述走混合检索；多轮追问接得住。</p></div>
+            <div><b>04</b><h3>追得回</h3><p>每个事实句带 S1/S2，点回页码与高亮；没证据就说没有。</p></div>
+          </div>
+          <div class="two" style="margin-top:26px;align-items:start">
+            <div>
+              <ul class="list">
+                <li><b>01</b><span>成员档案：父母、配偶、孩子，一个家庭一个库。</span></li>
+                <li><b>02</b><span>权限：owner / member / viewer；成年成员默认看不到彼此明细。</span></li>
+                <li><b>03</b><span>提醒：用药、复诊、检查；规则在数据库，重启不丢。</span></li>
+                <li><b>04</b><span>安全：默认只监听 127.0.0.1；公网模型默认关闭。</span></li>
+              </ul>
+            </div>
+            <div class="mock">
+              <div class="mock__bar"><i></i><i></i><i></i><span>health.local / 家庭成员</span></div>
+              <div class="mock__body">
+                <div class="mock__side"><div class="on">家庭成员</div><div>文档库</div><div>问答</div><div>提醒</div><div style="margin-top:30px;color:#8aa39d">本地档案<br />引用可回溯</div></div>
+                <div class="mock__main">
+                  <h4>王建国</h4><div class="sub">父亲 · 62 岁 · 12 份资料</div>
+                  <div class="metrics">
+                    <div><b>98</b><span>肌酐 μmol/L</span></div>
+                    <div><b>5.6</b><span>空腹血糖 mmol/L</span></div>
+                    <div><b>5.1</b><span>总胆固醇 mmol/L</span></div>
+                  </div>
+                  <div class="chart">
+                    <svg viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true">
+                      <path d="M0 54 C40 52, 70 46, 100 44 S160 38, 190 34 S250 26, 300 22" fill="none" stroke="#0f766e" stroke-width="2.2" />
+                      <path d="M0 54 C40 52, 70 46, 100 44 S160 38, 190 34 S250 26, 300 22 L300 80 L0 80 Z" fill="#e2f3ef" opacity=".8" />
+                    </svg>
+                  </div>
+                  <div class="cite">“最近三年肌酐趋势？” <b>S1</b><b>S2</b> 最近一次 98 μmol/L，仍在参考范围内。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="footline"><span>hotpot 健康家</span><span>04 / 10</span></div>
+        </section>
+
+        <section class="slide slide--dark">
+          <p class="kicker">04 / 隐私</p>
+          <h2 style="color:#fff">“本地优先”不是一句口号，<br />是默认架构。</h2>
+          <div class="diagram">
+            <div class="box box--local">
+              <h3>你的电脑</h3>
+              <p>报告、OCR 结果、指标、向量、问答记录，全部在本机 PostgreSQL。默认只监听 127.0.0.1。</p>
+              <p style="margin-top:10px;color:var(--sand);font-size:11px">可断网演示</p>
+            </div>
+            <div class="arrow"><b>→</b>默认<br />不发送</div>
+            <div class="box box--cloud">
+              <h3>公网模型 / 云盘</h3>
+              <p>需要时由用户在设置中显式开启；默认关闭。开启前明确告知数据去向。</p>
+              <p style="margin-top:10px;color:#d9a08a;font-size:11px">不是默认路径</p>
+            </div>
+          </div>
+          <div class="three" style="margin-top:24px">
+            <div class="card card--soft"><h3 style="color:#fff">不训练你的数据</h3><p>不做遥测，不用家庭报告训练模型。</p></div>
+            <div class="card card--soft"><h3 style="color:#fff">删除是实删</h3><p>文档、chunk、指标、提醒、审计记录一并处理，不只打标记。</p></div>
+            <div class="card card--soft"><h3 style="color:#fff">权限到成员</h3><p>owner / member / viewer；敏感操作需确认并留审计。</p></div>
+          </div>
+          <div class="footline"><span>hotpot 健康家</span><span>05 / 10</span></div>
+        </section>
+
+        <section class="slide">
+          <p class="kicker">05 / 用户</p>
+          <h2>先服务那一个“管医院事”的人。</h2>
+          <div class="three" style="margin-top:30px">
+            <div class="card"><div class="num">P0</div><h3 style="margin-top:14px">父母的档案管理员</h3><p>35-45 岁，父母有慢病，自己负责挂号、陪诊、收报告。最怕复诊前找不到资料。</p></div>
+            <div class="card"><div class="num">P0</div><h3 style="margin-top:14px">异地子女</h3><p>父母在老家，自己在北上广深。需要远程看报告、复诊前把资料发给医生。</p></div>
+            <div class="card"><div class="num">P1</div><h3 style="margin-top:14px">技术型家庭</h3><p>自己跑 NAS/Docker，不愿上传云端；是贡献者、布道者，也是机构线索来源。</p></div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:26px">
+            <div><div class="stat" style="font-size:44px">3 亿+</div><p style="font-size:12px">中国 60 岁及以上人口（国家统计局，2024）</p></div>
+            <div><div class="stat" style="font-size:44px">1.8 亿+</div><p style="font-size:12px">中国 65 岁及以上人口，慢病与复诊需求集中</p></div>
+            <div><div class="stat" style="font-size:44px">8 位</div><p style="font-size:12px">一个家庭安心版覆盖的成员数，典型三代家庭</p></div>
+          </div>
+          <div class="closing"><b>一个人维护</b><span>一个 owner 建档，最多 8 位成员共享，覆盖典型三代家庭；父母不需要学习新 App。</span></div>
+          <div class="footline"><span>hotpot 健康家</span><span>06 / 10</span></div>
+        </section>
+
+        <section class="slide slide--cream">
+          <p class="kicker">06 / 商业模式</p>
+          <h2>开源做信任，订阅卖“不用折腾”。</h2>
+          <div class="pricegrid">
+            <div class="price">
+              <div class="tier">开源自部署</div>
+              <div class="amount">￥0</div>
+              <p>完整功能，自己部署。面向技术家庭、贡献者与小机构试用。</p>
+              <div class="note">获客与信任底座；社区 issue 支持</div>
+            </div>
+            <div class="price price--hero">
+              <div class="tier">家庭安心版 · 首发建议价</div>
+              <div class="amount">￥299<small> / 年</small></div>
+              <p>最多 8 位成员；安装包与图文指南、1 次远程安装协助、1 年更新、工作日优先支持。</p>
+              <div class="note">30 天可退；续费 8 折</div>
+            </div>
+            <div class="price">
+              <div class="tier">机构部署</div>
+              <div class="amount">按需<small> / 年</small></div>
+              <p>体检、保险经纪、社区健康、家庭医生诊所；本地/专有云部署、培训、审计导出。</p>
+              <div class="note">5 万元/年起；首个试点 5 折</div>
+            </div>
+          </div>
+          <p style="margin-top:18px;font-size:11px">价格为首发建议价，最终以正式报价为准。不做按报告份数计费，不拆碎核心能力。</p>
+          <div class="three" style="margin-top:24px">
+            <div class="card" style="padding:18px 20px"><div class="stat" style="font-size:38px">62%</div><p style="font-size:11.5px;margin-top:6px">首年贡献毛利假设；关键在把安装协助压到 30 分钟内。</p></div>
+            <div class="card" style="padding:18px 20px"><div class="stat" style="font-size:38px">8 折</div><p style="font-size:11.5px;margin-top:6px">续费价；服务成本下降，续费毛利高于首年。</p></div>
+            <div class="card" style="padding:18px 20px"><div class="stat" style="font-size:38px">5 万</div><p style="font-size:11.5px;margin-top:6px">机构版年起价；含部署、培训、1 次数据迁移。</p></div>
+          </div>
+          <div style="margin-top:22px;padding:18px 22px;background:#fff;border-left:4px solid var(--sand);border-radius:0 14px 14px 0">
+            <div class="bigquote" style="font-size:21px">开源不是商业模式，是分发；订阅不是软件费，是服务费。</div>
+            <p style="font-size:11px;margin-top:6px">所以家庭版卖的是“有人装、有人管、有人答”，不是功能锁。</p>
+          </div>
+          <div class="footline"><span>hotpot 健康家</span><span>07 / 10</span></div>
+        </section>
+
+        <section class="slide">
+          <p class="kicker">07 / 上市</p>
+          <h2>90 天，先跑通 100 个家庭。</h2>
+          <div class="channels">
+            <div class="channel"><div class="n">50%</div><h3>内容</h3><p>公众号深度、小红书场景图文、GitHub release。主题：复诊准备、指标解释、家庭档案方法。</p></div>
+            <div class="channel"><div class="n">25%</div><h3>社群</h3><p>30 个种子家庭，创始人 1 对 1 onboarding；病友/照护者社群提供“复诊清单”工具，不发硬广。</p></div>
+            <div class="channel"><div class="n">25%</div><h3>渠道</h3><p>体检中心、保险经纪、社区健康驿站、家庭医生诊所；先做 2 个联名试点。</p></div>
+          </div>
+          <div class="timeline">
+            <div><b>第 1-4 周</b><p>官网上线；30 个种子家庭；安装 30 分钟可完成。</p></div>
+            <div><b>第 5-8 周</b><p>内容起量；2 场工作坊；官网 3,000 UV。</p></div>
+            <div><b>第 9-12 周</b><p>首轮付费 30 个家庭；5 个机构意向；4 周留存 60%。</p></div>
+          </div>
+          <div class="funnel">
+            <div><b>8,000</b><span>90 天官网 UV</span></div>
+            <div><b>600</b><span>等待名单/试用申请</span></div>
+            <div><b>150</b><span>完成首份报告导入</span></div>
+            <div><b>30</b><span>首轮付费家庭</span></div>
+          </div>
+          <div class="footline"><span>hotpot 健康家</span><span>08 / 10</span></div>
+        </section>
+
+        <section class="slide slide--dark">
+          <p class="kicker">08 / 为什么是我们</p>
+          <h2 style="color:#fff">大厂有入口，我们有“最后一页”。</h2>
+          <div class="two" style="align-items:start;margin-top:26px">
+            <div>
+              <ul class="list">
+                <li><b>01</b><span>家庭级数据模型：成员、报告、指标、提醒、权限、审计，围绕一个家庭设计。</span></li>
+                <li><b>02</b><span>引用可回溯：chunk 带页码/bbox/字符偏移，答案只能引用当轮检索到的句柄。</span></li>
+                <li><b>03</b><span>本地优先交付：默认不依赖云、不依赖账号，敏感数据不出机器。</span></li>
+                <li><b>04</b><span>医疗安全边界：固定拒答、参考范围、就医引导，写进产品而不是提示词。</span></li>
+              </ul>
+            </div>
+            <div class="card card--soft">
+              <div class="bigquote" style="font-size:24px;line-height:1.5">“通用 AI 能总结一份报告；<br />但家庭需要的是把 3 年、5 家医院、<br />12 份报告放在一起，<br />并且每一句都能点回去。”</div>
+              <p style="margin-top:16px;color:var(--sand);font-size:11px">这就是产品存在的理由。</p>
+            </div>
+          </div>
+          <div class="closing"><b>不是功能清单</b><span>是交付标准：数据留在本机、每个结论有出处、越界问题明确拒答。</span></div>
+          <div class="footline"><span>hotpot 健康家</span><span>09 / 10</span></div>
+        </section>
+
+        <section class="slide">
+          <p class="kicker">09 / 合作</p>
+          <div class="ask">
+            <div>
+              <h2>找三类伙伴，<br />一起把“复诊前 10 分钟”做成标准动作。</h2>
+              <ul class="list" style="margin-top:24px">
+                <li><b>01</b><span>体检/影像中心：检后报告归档与复诊资料包，联名交付。</span></li>
+                <li><b>02</b><span>保险经纪/社区健康：家庭健康档案作为客户服务，不做医疗导流。</span></li>
+                <li><b>03</b><span>家庭医生/诊所：机构版本地部署，减少问诊前资料整理时间。</span></li>
+              </ul>
+              <p style="margin-top:18px;font-size:12px">首个试点 5 折，8 周，20-50 个家庭，脱敏数据；不合适随时停。</p>
+            </div>
+            <div class="askbox">
+              <img src="../brand/assets/logo-lockup-inverse.svg" alt="hotpot 健康家" style="width:180px;margin-bottom:20px" />
+              <h3>先看一个真实场景，<br />再谈合作。</h3>
+              <p>20 分钟演示：导入一份脱敏报告，问“肌酐三年趋势”，点回原文，再看复诊资料包。</p>
+              <div class="url">https://dada-liu.github.io/hotpot-health-family/<br />GitHub: Dada-liu/hotpot-health-family<br />合作：[邮箱]</div>
+            </div>
+          </div>
+          <div class="footline"><span>hotpot 健康家不提供诊断或治疗建议；如有不适，请及时就医。</span><span>10 / 10</span></div>
+        </section>
+      </div>
+    </div>
+
+    <div class="nav">
+      <button id="prev" aria-label="上一页">←</button>
+      <span id="counter">1 / 10</span>
+      <button id="next" aria-label="下一页">→</button>
+    </div>
+
+    <script>
+      const slides = [...document.querySelectorAll(".slide")];
+      const deck = document.getElementById("deck");
+      const counter = document.getElementById("counter");
+      const progress = document.getElementById("progress");
+      let index = 0;
+
+      function fit() {
+        if (window.matchMedia("print").matches) return;
+        const scale = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+        deck.style.transform = `scale(${scale})`;
+      }
+
+      function show(next) {
+        index = Math.max(0, Math.min(slides.length - 1, next));
+        slides.forEach((slide, i) => slide.classList.toggle("is-active", i === index));
+        counter.textContent = `${index + 1} / ${slides.length}`;
+        progress.style.width = `${((index + 1) / slides.length) * 100}%`;
+        history.replaceState(null, "", `#${index + 1}`);
+      }
+
+      document.getElementById("prev").addEventListener("click", () => show(index - 1));
+      document.getElementById("next").addEventListener("click", () => show(index + 1));
+      window.addEventListener("resize", fit);
+      window.addEventListener("keydown", (event) => {
+        if (["ArrowRight", "ArrowDown", " ", "PageDown"].includes(event.key)) {
+          event.preventDefault();
+          show(index + 1);
+        }
+        if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) {
+          event.preventDefault();
+          show(index - 1);
+        }
+        if (event.key === "Home") show(0);
+        if (event.key === "End") show(slides.length - 1);
+      });
+
+      const fromHash = Number(location.hash.replace("#", ""));
+      show(Number.isInteger(fromHash) && fromHash > 0 ? fromHash - 1 : 0);
+      fit();
+    </script>
+  </body>
+</html>

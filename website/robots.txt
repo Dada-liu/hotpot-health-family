@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://dada-liu.github.io/hotpot-health-family/sitemap.xml

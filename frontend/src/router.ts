@@ -13,15 +13,37 @@ const router = createRouter({
   history: createWebHistory(),
   // 滚动复位在主内容区完成（App.vue 的 .main），window 本身不滚动，这里不再配置 scrollBehavior
   routes: [
-    { path: "/login", name: "login", component: LoginView, meta: { public: true } },
-    { path: "/", name: "members", component: MembersView },
-    { path: "/members/:id", name: "member-detail", component: MemberDetailView, props: true },
-    { path: "/documents", name: "documents", component: DocumentsView },
-    { path: "/documents/:id", name: "document-detail", component: DocumentDetailView, props: true },
-    { path: "/ask", name: "ask", component: AskView },
-    { path: "/reminders", name: "reminders", component: RemindersView },
-    { path: "/settings", name: "settings", component: SettingsView, meta: { ownerOnly: true } },
+    { path: "/login", name: "login", component: LoginView, meta: { public: true, title: "登录" } },
+    { path: "/", name: "members", component: MembersView, meta: { title: "家庭成员" } },
+    {
+      path: "/members/:id",
+      name: "member-detail",
+      component: MemberDetailView,
+      props: true,
+      meta: { title: "成员档案" },
+    },
+    { path: "/documents", name: "documents", component: DocumentsView, meta: { title: "文档库" } },
+    {
+      path: "/documents/:id",
+      name: "document-detail",
+      component: DocumentDetailView,
+      props: true,
+      meta: { title: "报告原文" },
+    },
+    { path: "/ask", name: "ask", component: AskView, meta: { title: "问答" } },
+    { path: "/reminders", name: "reminders", component: RemindersView, meta: { title: "提醒" } },
+    {
+      path: "/settings",
+      name: "settings",
+      component: SettingsView,
+      meta: { ownerOnly: true, title: "设置" },
+    },
   ],
+});
+
+router.afterEach((to) => {
+  const page = typeof to.meta.title === "string" ? to.meta.title : "";
+  document.title = page ? `${page} · hotpot 健康家` : "hotpot 健康家 · 家庭健康档案";
 });
 
 router.beforeEach(async (to) => {

@@ -1,6 +1,6 @@
 # docs/
 
-本目录是项目的**契约层**：产品范围、技术决策、数据结构、接口形状、界面规则、验收口径。所有后续实现以这里为准。
+本目录是 **hotpot 健康家**（本地优先、引用可回溯的家庭健康档案）的**契约层**：产品范围、技术决策、数据结构、接口形状、界面规则、验收口径。所有后续实现以这里为准。
 
 ## 文档
 
@@ -17,6 +17,16 @@
 | [09-security-privacy.md](09-security-privacy.md) | 数据分级、PIPL 对应动作、权限、加密、审计、威胁模型 | 契约 |
 | [10-implementation.md](10-implementation.md) | 目录结构、依赖、里程碑、测试策略、CI、部署、风险 | 计划 |
 | [11-frontend-guidelines.md](11-frontend-guidelines.md) | 用户画像、同类产品调研、布局、token、组件、页面模式、交互、无障碍验收 | 契约 |
+
+## 产品与推广文档
+
+| 目录 | 内容 |
+| --- | --- |
+| [brand/](../brand/README.md) | 品牌定位、命名、Logo、配色、语气与使用规则 |
+| [marketing/](../marketing/README.md) | 一页纸、路演 deck、定价、GTM、销售话术、发布文案、指标 |
+| [website/](../website/README.md) | 官网源码、响应式验收、GitHub Pages 部署 |
+
+对外文案以品牌手册与定价文档为准；官网、物料、README 不各写一套品牌口径。
 
 ## 阅读顺序
 

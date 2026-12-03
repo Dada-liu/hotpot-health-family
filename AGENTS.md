@@ -1,6 +1,6 @@
 # AGENTS.md
 
-You are working on the Family Health Knowledge Base: a local-first web application that stores one household's medical documents (annual health checkups, outpatient and inpatient notes, imaging and lab reports, billing statements, invoices) and answers questions about them with verifiable citations.
+You are working on the hotpot 健康家 (hotpot Health Family): a local-first web application that stores one household's medical documents (annual health checkups, outpatient and inpatient notes, imaging and lab reports, billing statements, invoices) and answers questions about them with verifiable citations.
 
 The user is a household record keeper, not a clinician. Treat every design decision as if the person reading the answer is about to act on it for a parent.
 
@@ -16,6 +16,15 @@ The user is a household record keeper, not a clinician. Treat every design decis
 If code and docs disagree, the documented contract is the target. Change the doc first, then the code and its tests.
 
 # Repository conventions
+
+# Brand and public copy
+
+- The product is **hotpot 健康家** (`hotpot` lowercase, one half-width space before 健康家). Never reintroduce the old name "家庭健康知识库" in UI, docs, website, or marketing.
+- Primary tagline: "把家人的健康，留在自己家里。" English descriptor: `Family Health Chronicle` / `LOCAL-FIRST FAMILY HEALTH ARCHIVE`.
+- Brand assets live in `brand/assets/`; usage rules are in `brand/README.md`. Do not create ad-hoc icons or recolor the mark.
+- Public copy must keep the medical boundary: explain documents, never diagnose or prescribe. Every public page and sales asset carries the disclaimer.
+- Internal identifiers (`FHK_*`, `family-health-management`) stay unchanged for deployment compatibility. Brand changes do not rename the codebase.
+
 
 - Every directory has `README.md` (Simplified Chinese, what this layer does) and `AGENTS.md` (English, how to change this layer). A parent only summarizes its direct children.
 - `AGENTS_zh-CN.md` is the Chinese mirror of each `AGENTS.md`. Update both in the same change; never let them diverge.

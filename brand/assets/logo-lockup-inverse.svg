@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 96" role="img" aria-label="hotpot 健康家">
+  <g transform="translate(0 16)">
+    <rect width="64" height="64" rx="16" fill="#fff"/>
+    <path d="M14.5 31.5 32 15.5l17.5 16V48a1.5 1.5 0 0 1-1.5 1.5H16A1.5 1.5 0 0 1 14.5 48V31.5Z" fill="none" stroke="#0F766E" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M20.5 39h5.2l3-6.8 4.2 13.2 3.4-8.2h6.2" fill="none" stroke="#C2410C" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="84" y="40" fill="#A7D8CF" font-family="PingFang SC, Noto Sans SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="600" letter-spacing="3.2">hotpot</text>
+  <text x="83" y="76" fill="#fff" font-family="PingFang SC, Noto Sans SC, Microsoft YaHei, sans-serif" font-size="32" font-weight="700" letter-spacing="1">健康家</text>
+</svg>
