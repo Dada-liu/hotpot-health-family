@@ -115,7 +115,6 @@ async function logout() {
           :class="{ 'is-active': route.name === 'members' || route.name === 'member-detail' }"
           to="/"
         >
-          <span class="nav__dot" aria-hidden="true"></span>
           家庭成员
         </RouterLink>
         <RouterLink
@@ -123,7 +122,6 @@ async function logout() {
           :class="{ 'is-active': route.name === 'documents' || route.name === 'document-detail' }"
           to="/documents"
         >
-          <span class="nav__dot" aria-hidden="true"></span>
           文档库
         </RouterLink>
         <RouterLink
@@ -131,7 +129,6 @@ async function logout() {
           :class="{ 'is-active': route.name === 'ask' }"
           to="/ask"
         >
-          <span class="nav__dot" aria-hidden="true"></span>
           问答
         </RouterLink>
         <RouterLink
@@ -139,7 +136,6 @@ async function logout() {
           :class="{ 'is-active': route.name === 'reminders' }"
           to="/reminders"
         >
-          <span class="nav__dot" aria-hidden="true"></span>
           提醒
           <span v-if="unread > 0" class="nav__count">{{ unread > 9 ? "9+" : unread }}</span>
         </RouterLink>
@@ -149,7 +145,6 @@ async function logout() {
           :class="{ 'is-active': route.name === 'settings' }"
           to="/settings"
         >
-          <span class="nav__dot" aria-hidden="true"></span>
           设置
         </RouterLink>
       </nav>

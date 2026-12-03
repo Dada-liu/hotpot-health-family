@@ -5,6 +5,8 @@ import { ApiError, request } from "@/api/client";
 import { deleteDocument, listDocuments, uploadDocument } from "@/api/documents";
 import type { DocumentSummary, Member } from "@/api/types";
 import AppDialog from "@/components/AppDialog.vue";
+import AppFilePicker from "@/components/controls/AppFilePicker.vue";
+import AppSelect from "@/components/controls/AppSelect.vue";
 import ConfirmActionDialog from "@/components/ConfirmActionDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import { useSessionStore } from "@/stores/session";
@@ -38,6 +40,9 @@ const memberName = computed(() => {
 });
 const filterLabel = computed(() =>
   filterMember.value ? memberName.value(filterMember.value) : "全部成员",
+);
+const memberOptions = computed(() =>
+  members.value.map((item) => ({ value: item.id, label: `${item.name}（${item.relation}）` })),
 );
 
 async function loadMembers() {
@@ -81,12 +86,6 @@ function openUpload() {
   uploadMember.value = filterMember.value || members.value[0]?.id || "";
   uploadFile.value = null;
   uploadOpen.value = true;
-}
-
-function onFileChange(event: Event) {
-  const input = event.target as HTMLInputElement;
-  uploadFile.value = input.files?.[0] ?? null;
-  uploadError.value = "";
 }
 
 async function submitUpload() {
@@ -262,21 +261,17 @@ onMounted(boot);
 
       <div class="field">
         <label class="field__label" for="upload-member">这份报告属于谁</label>
-        <select id="upload-member" v-model="uploadMember" class="input">
-          <option v-for="item in members" :key="item.id" :value="item.id">
-            {{ item.name }}（{{ item.relation }}）
-          </option>
-        </select>
+        <AppSelect id="upload-member" v-model="uploadMember" :options="memberOptions" />
       </div>
 
       <div class="field">
         <label class="field__label" for="upload-file">选择文件</label>
-        <input
+        <AppFilePicker
           id="upload-file"
-          class="input"
-          type="file"
+          v-model="uploadFile"
           accept="application/pdf,.pdf"
-          @change="onFileChange"
+          :disabled="uploading"
+          type-error="只支持 PDF（.pdf）文件，请重新选择"
         />
         <p class="field__hint">文件只保存在这台电脑上，不会上传到外部服务。</p>
       </div>

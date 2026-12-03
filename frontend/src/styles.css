@@ -182,15 +182,6 @@ a:hover {
   pointer-events: none;
 }
 
-.nav__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.55;
-  flex: 0 0 6px;
-}
-
 .nav__soon {
   margin-left: auto;
   font-size: 11px;
@@ -612,24 +603,6 @@ textarea.input {
   color: var(--danger);
 }
 
-.check {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  font-size: 14px;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
-.check input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: var(--brand);
-  flex: 0 0 20px;
-}
-
 .form-grid {
   display: grid;
   gap: 16px;
@@ -934,7 +907,6 @@ textarea.input {
     font-size: 14px;
   }
 
-  .nav__dot,
   .sidebar__foot,
   .nav__soon {
     display: none;

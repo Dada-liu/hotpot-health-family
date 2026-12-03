@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import AppDialog from "@/components/AppDialog.vue";
+import AppCheckbox from "@/components/controls/AppCheckbox.vue";
+import AppCombobox from "@/components/controls/AppCombobox.vue";
+import AppDateField from "@/components/controls/AppDateField.vue";
+import AppSelect from "@/components/controls/AppSelect.vue";
 import type { MemberCreate } from "@/api/types";
 
 const props = defineProps<{
@@ -15,12 +19,19 @@ const emit = defineEmits<{
 }>();
 
 const RELATIONS = ["本人", "父亲", "母亲", "配偶", "儿子", "女儿", "祖父", "祖母", "外祖父", "外祖母"];
+const SEX_OPTIONS = [
+  { value: "unknown", label: "未填" },
+  { value: "male", label: "男" },
+  { value: "female", label: "女" },
+  { value: "other", label: "其他" },
+];
+const TODAY = new Date().toISOString().slice(0, 10);
 
 function emptyForm() {
   return {
     name: "",
     relation: "本人",
-    sex: "unknown" as MemberCreate["sex"],
+    sex: "unknown",
     birth_date: "",
     aliases: "",
     is_minor: false,
@@ -72,7 +83,7 @@ function submit() {
   emit("submit", {
     name: form.value.name.trim(),
     relation: form.value.relation.trim(),
-    sex: form.value.sex,
+    sex: form.value.sex as MemberCreate["sex"],
     birth_date: form.value.birth_date || null,
     aliases: form.value.aliases
       .split(/[,，、\s]+/)
@@ -121,19 +132,14 @@ function submit() {
           <label class="field__label" for="member-relation">
             关系<span class="req" aria-hidden="true">*</span>
           </label>
-          <input
+          <AppCombobox
             id="member-relation"
             v-model="form.relation"
-            class="input"
-            list="relation-options"
-            maxlength="30"
-            :aria-invalid="Boolean(relationError)"
+            :options="RELATIONS"
+            :maxlength="30"
+            :invalid="Boolean(relationError)"
             :aria-describedby="relationError ? 'member-relation-error' : undefined"
-            required
           />
-          <datalist id="relation-options">
-            <option v-for="item in RELATIONS" :key="item" :value="item" />
-          </datalist>
           <p v-if="relationError" id="member-relation-error" class="field__error" role="alert">
             {{ relationError }}
           </p>
@@ -145,22 +151,17 @@ function submit() {
         <div class="form-grid">
           <div class="field">
             <label class="field__label" for="member-sex">性别</label>
-            <select id="member-sex" v-model="form.sex" class="input">
-              <option value="unknown">未填</option>
-              <option value="male">男</option>
-              <option value="female">女</option>
-              <option value="other">其他</option>
-            </select>
+            <AppSelect id="member-sex" v-model="form.sex" :options="SEX_OPTIONS" />
           </div>
 
           <div class="field">
             <label class="field__label" for="member-birth">出生日期</label>
-            <input
+            <AppDateField
               id="member-birth"
               v-model="form.birth_date"
-              class="input"
-              type="date"
-              :aria-invalid="Boolean(birthError)"
+              :max="TODAY"
+              placeholder="选择出生日期"
+              :invalid="Boolean(birthError)"
             />
             <p v-if="birthError" class="field__error" role="alert">{{ birthError }}</p>
             <p v-else class="field__hint">用来计算年龄，不填也能用。</p>
@@ -191,10 +192,9 @@ function submit() {
             />
           </div>
 
-          <label class="check span-2">
-            <input v-model="form.is_minor" type="checkbox" />
-            <span>未满 14 周岁，由我作为监护人管理</span>
-          </label>
+          <AppCheckbox v-model="form.is_minor" class="span-2">
+            未满 14 周岁，由我作为监护人管理
+          </AppCheckbox>
         </div>
       </details>
     </form>

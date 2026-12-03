@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import AppDialog from "@/components/AppDialog.vue";
+import AppDateField from "@/components/controls/AppDateField.vue";
+import AppNumberField from "@/components/controls/AppNumberField.vue";
+import AppSelect from "@/components/controls/AppSelect.vue";
 import type { Member, ReminderCreate, ReminderKind } from "@/api/types";
 import { toLocalInput } from "@/utils/reminders";
 
@@ -39,7 +42,7 @@ function defaultStart(): string {
 function emptyForm() {
   return {
     member_id: props.members[0]?.id ?? "",
-    kind: "medication" as ReminderKind,
+    kind: "medication",
     title: "",
     detail: "",
     freq: "DAILY",
@@ -51,6 +54,10 @@ function emptyForm() {
 
 const form = ref(emptyForm());
 const touched = ref(false);
+
+const memberOptions = computed(() =>
+  props.members.map((member) => ({ value: member.id, label: member.name })),
+);
 
 watch(
   () => props.open,
@@ -84,7 +91,7 @@ function submit() {
   const rrule = `FREQ=${form.value.freq};INTERVAL=${form.value.interval};COUNT=${form.value.count}`;
   emit("submit", {
     member_id: form.value.member_id,
-    kind: form.value.kind,
+    kind: form.value.kind as ReminderKind,
     title: form.value.title.trim(),
     detail: form.value.detail.trim() || null,
     rrule,
@@ -102,24 +109,21 @@ function submit() {
     @close="emit('close')"
   >
     <form id="reminder-form" class="form-grid" @submit.prevent="submit">
-      <label class="field">
-        <span class="field__label">提醒谁</span>
-        <select v-model="form.member_id" class="input" :aria-invalid="Boolean(memberError)">
-          <option v-for="member in members" :key="member.id" :value="member.id">
-            {{ member.name }}
-          </option>
-        </select>
+      <div class="field">
+        <label class="field__label" for="reminder-member">提醒谁</label>
+        <AppSelect
+          id="reminder-member"
+          v-model="form.member_id"
+          :options="memberOptions"
+          :invalid="Boolean(memberError)"
+        />
         <span v-if="memberError" class="field__error">{{ memberError }}</span>
-      </label>
+      </div>
 
-      <label class="field">
-        <span class="field__label">类型</span>
-        <select v-model="form.kind" class="input">
-          <option v-for="item in KINDS" :key="item.value" :value="item.value">
-            {{ item.label }}
-          </option>
-        </select>
-      </label>
+      <div class="field">
+        <label class="field__label" for="reminder-kind">类型</label>
+        <AppSelect id="reminder-kind" v-model="form.kind" :options="KINDS" />
+      </div>
 
       <label class="field span-2">
         <span class="field__label">提醒内容</span>
@@ -138,30 +142,26 @@ function submit() {
         <input v-model="form.detail" class="input" maxlength="1000" placeholder="剂量、科室或注意事项" />
       </label>
 
-      <label class="field">
-        <span class="field__label">频率</span>
-        <select v-model="form.freq" class="input">
-          <option v-for="item in FREQS" :key="item.value" :value="item.value">
-            {{ item.label }}
-          </option>
-        </select>
-      </label>
+      <div class="field">
+        <label class="field__label" for="reminder-freq">频率</label>
+        <AppSelect id="reminder-freq" v-model="form.freq" :options="FREQS" />
+      </div>
 
-      <label class="field">
-        <span class="field__label">每隔几次</span>
-        <input v-model.number="form.interval" class="input" type="number" min="1" max="12" />
+      <div class="field">
+        <label class="field__label" for="reminder-interval">每隔几次</label>
+        <AppNumberField id="reminder-interval" v-model="form.interval" :min="1" :max="12" />
         <span class="field__hint">1 表示每次都提醒；2 表示隔一次</span>
-      </label>
+      </div>
 
-      <label class="field">
-        <span class="field__label">第一次时间</span>
-        <input v-model="form.start" class="input" type="datetime-local" />
-      </label>
+      <div class="field">
+        <label class="field__label" for="reminder-start">第一次时间</label>
+        <AppDateField id="reminder-start" v-model="form.start" with-time placeholder="选择开始时间" />
+      </div>
 
-      <label class="field">
-        <span class="field__label">一共提醒几次</span>
-        <input v-model.number="form.count" class="input" type="number" min="1" max="365" />
-      </label>
+      <div class="field">
+        <label class="field__label" for="reminder-count">一共提醒几次</label>
+        <AppNumberField id="reminder-count" v-model="form.count" :min="1" :max="365" />
+      </div>
 
       <p class="tiny span-2">{{ preview }}</p>
     </form>

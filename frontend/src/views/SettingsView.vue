@@ -16,6 +16,8 @@ import type {
   SettingsSnapshot,
 } from "@/api/types";
 import EmptyState from "@/components/EmptyState.vue";
+import AppCheckbox from "@/components/controls/AppCheckbox.vue";
+import AppNumberField from "@/components/controls/AppNumberField.vue";
 import { useSessionStore } from "@/stores/session";
 
 const session = useSessionStore();
@@ -336,37 +338,32 @@ onBeforeUnmount(() => {
               <label class="field__label" for="embed-timeout">
                 超时（秒）<span class="settings__src">{{ sourceOf("embed", "timeout_s") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="embed-timeout"
-                v-model.number="form.embed.timeout_s"
-                class="input"
-                type="number"
-                min="1"
-                max="120"
-                step="1"
+                v-model="form.embed.timeout_s"
+                :min="1"
+                :max="120"
+                :step="1"
               />
             </div>
             <div class="field">
               <label class="field__label" for="embed-batch">
                 批大小<span class="settings__src">{{ sourceOf("embed", "batch_size") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="embed-batch"
-                v-model.number="form.embed.batch_size"
-                class="input"
-                type="number"
-                min="1"
-                max="256"
-                step="1"
+                v-model="form.embed.batch_size"
+                :min="1"
+                :max="256"
+                :step="1"
               />
             </div>
           </template>
 
           <template v-else-if="meta.key === 'rerank'">
-            <label class="check span-2">
-              <input v-model="form.rerank.enabled" type="checkbox" />
-              <span>启用重排（关闭后问答按融合分数排序）</span>
-            </label>
+            <AppCheckbox v-model="form.rerank.enabled" class="span-2">
+              启用重排（关闭后问答按融合分数排序）
+            </AppCheckbox>
             <div class="field span-2">
               <label class="field__label" for="rerank-base-url">
                 服务地址<span class="settings__src">{{ sourceOf("rerank", "base_url") }}</span>
@@ -382,42 +379,36 @@ onBeforeUnmount(() => {
               <label class="field__label" for="rerank-timeout">
                 超时（秒）<span class="settings__src">{{ sourceOf("rerank", "timeout_s") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="rerank-timeout"
-                v-model.number="form.rerank.timeout_s"
-                class="input"
-                type="number"
-                min="1"
-                max="60"
-                step="1"
+                v-model="form.rerank.timeout_s"
+                :min="1"
+                :max="60"
+                :step="1"
               />
             </div>
             <div class="field">
               <label class="field__label" for="rerank-top-n">
                 进答案条数<span class="settings__src">{{ sourceOf("rerank", "top_n") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="rerank-top-n"
-                v-model.number="form.rerank.top_n"
-                class="input"
-                type="number"
-                min="1"
-                max="30"
-                step="1"
+                v-model="form.rerank.top_n"
+                :min="1"
+                :max="30"
+                :step="1"
               />
             </div>
             <div class="field">
               <label class="field__label" for="rerank-candidate-k">
                 重排候选数<span class="settings__src">{{ sourceOf("rerank", "candidate_k") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="rerank-candidate-k"
-                v-model.number="form.rerank.candidate_k"
-                class="input"
-                type="number"
-                min="1"
-                max="100"
-                step="1"
+                v-model="form.rerank.candidate_k"
+                :min="1"
+                :max="100"
+                :step="1"
               />
             </div>
           </template>
@@ -439,49 +430,42 @@ onBeforeUnmount(() => {
               <label class="field__label" for="llm-temperature">
                 温度（0–1）<span class="settings__src">{{ sourceOf("llm", "temperature") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="llm-temperature"
-                v-model.number="form.llm.temperature"
-                class="input"
-                type="number"
-                min="0"
-                max="1"
-                step="0.1"
+                v-model="form.llm.temperature"
+                :min="0"
+                :max="1"
+                :step="0.1"
               />
             </div>
             <div class="field">
               <label class="field__label" for="llm-timeout">
                 超时（秒）<span class="settings__src">{{ sourceOf("llm", "timeout_s") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="llm-timeout"
-                v-model.number="form.llm.timeout_s"
-                class="input"
-                type="number"
-                min="1"
-                max="300"
-                step="1"
+                v-model="form.llm.timeout_s"
+                :min="1"
+                :max="300"
+                :step="1"
               />
             </div>
           </template>
 
           <template v-else-if="meta.key === 'ocr'">
-            <label class="check span-2">
-              <input v-model="form.ocr.enabled" type="checkbox" />
-              <span>启用 OCR（关闭后扫描页将留在待核对）</span>
-            </label>
+            <AppCheckbox v-model="form.ocr.enabled" class="span-2">
+              启用 OCR（关闭后扫描页将留在待核对）
+            </AppCheckbox>
             <div class="field">
               <label class="field__label" for="ocr-min-chars">
                 文本层阈值（字符）<span class="settings__src">{{ sourceOf("ocr", "min_text_chars") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="ocr-min-chars"
-                v-model.number="form.ocr.min_text_chars"
-                class="input"
-                type="number"
-                min="0"
-                max="2000"
-                step="1"
+                v-model="form.ocr.min_text_chars"
+                :min="0"
+                :max="2000"
+                :step="1"
               />
               <p class="field__hint">页面文本低于此字符数才走 OCR。</p>
             </div>
@@ -489,14 +473,12 @@ onBeforeUnmount(() => {
               <label class="field__label" for="ocr-dpi">
                 渲染 DPI<span class="settings__src">{{ sourceOf("ocr", "dpi") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="ocr-dpi"
-                v-model.number="form.ocr.dpi"
-                class="input"
-                type="number"
-                min="100"
-                max="600"
-                step="10"
+                v-model="form.ocr.dpi"
+                :min="100"
+                :max="600"
+                :step="10"
               />
             </div>
             <div class="field">
@@ -510,56 +492,48 @@ onBeforeUnmount(() => {
               <label class="field__label" for="ret-dense-k">
                 向量召回数<span class="settings__src">{{ sourceOf("retrieval", "dense_k") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="ret-dense-k"
-                v-model.number="form.retrieval.dense_k"
-                class="input"
-                type="number"
-                min="1"
-                max="200"
-                step="1"
+                v-model="form.retrieval.dense_k"
+                :min="1"
+                :max="200"
+                :step="1"
               />
             </div>
             <div class="field">
               <label class="field__label" for="ret-lexical-k">
                 字面召回数<span class="settings__src">{{ sourceOf("retrieval", "lexical_k") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="ret-lexical-k"
-                v-model.number="form.retrieval.lexical_k"
-                class="input"
-                type="number"
-                min="1"
-                max="100"
-                step="1"
+                v-model="form.retrieval.lexical_k"
+                :min="1"
+                :max="100"
+                :step="1"
               />
             </div>
             <div class="field">
               <label class="field__label" for="ret-rrf-k">
                 融合常数 RRF-k<span class="settings__src">{{ sourceOf("retrieval", "rrf_k") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="ret-rrf-k"
-                v-model.number="form.retrieval.rrf_k"
-                class="input"
-                type="number"
-                min="1"
-                max="200"
-                step="1"
+                v-model="form.retrieval.rrf_k"
+                :min="1"
+                :max="200"
+                :step="1"
               />
             </div>
             <div class="field">
               <label class="field__label" for="ret-final-k">
                 进答案上限<span class="settings__src">{{ sourceOf("retrieval", "final_k") }}</span>
               </label>
-              <input
+              <AppNumberField
                 id="ret-final-k"
-                v-model.number="form.retrieval.final_k"
-                class="input"
-                type="number"
-                min="1"
-                max="50"
-                step="1"
+                v-model="form.retrieval.final_k"
+                :min="1"
+                :max="50"
+                :step="1"
               />
             </div>
           </template>
