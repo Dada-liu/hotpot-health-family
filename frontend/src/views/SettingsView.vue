@@ -561,20 +561,20 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .settings {
-  padding-bottom: 48px;
+  padding-bottom: 32px;
 }
 
 .settings__card {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .settings__card-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 

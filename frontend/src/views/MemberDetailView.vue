@@ -139,7 +139,7 @@ onMounted(load);
       </EmptyState>
 
       <template v-else>
-        <section class="stack" style="margin-top: 28px">
+        <section class="stack" style="margin-top: 20px">
           <div class="section-head">
             <h2>最新指标</h2>
             <span class="result-panel__count">{{ overview.latest.length }}</span>
@@ -167,7 +167,7 @@ onMounted(load);
           </div>
         </section>
 
-        <section v-if="overview.series.length" class="stack" style="margin-top: 32px">
+        <section v-if="overview.series.length" class="stack" style="margin-top: 24px">
           <div class="section-head">
             <h2>指标趋势</h2>
             <span class="tiny">只画有两次及以上数值的指标</span>
@@ -184,7 +184,7 @@ onMounted(load);
           </p>
         </section>
 
-        <section class="stack" style="margin-top: 32px">
+        <section class="stack" style="margin-top: 24px">
           <div class="section-head">
             <h2>就诊与检查记录</h2>
             <span class="result-panel__count">{{ overview.timeline.length }}</span>
