@@ -126,7 +126,7 @@ Vue 3 + Vite  →  FastAPI  →  PostgreSQL + pgvector
 
 ## 许可证与商业授权
 
-代码采用 [AGPL-3.0](LICENSE)。个人与家庭可免费自部署；机构内部使用也需遵守 AGPL。需要白标、闭源集成、免 AGPL 义务的机构授权，请通过 GitHub Issues 或邮件联系。
+代码采用 [AGPL-3.0](LICENSE)。个人与家庭可免费自部署；机构内部使用也需遵守 AGPL。需要白标、闭源集成、免 AGPL 义务的机构授权，请通过 GitHub Issues 或 hhdaxia@qq.com 联系。
 
 ## 参与贡献
 

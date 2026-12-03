@@ -22,7 +22,7 @@ hotpot 健康家采用开源 + 家庭订阅模式：开源自部署版免费，�
 
 hotpot 健康家是一套本地优先的家庭健康档案，主张“把家人的健康，留在自己家里”。产品不提供诊断或治疗建议；如有不适，请及时就医。
 
-**媒体联系**：[邮箱]
+**媒体联系**：hhdaxia@qq.com
 **官网**：https://dada-liu.github.io/hotpot-health-family/
 **GitHub**：https://github.com/Dada-liu/hotpot-health-family
 
@@ -68,7 +68,7 @@ open http://127.0.0.1:5173
 
 - Bug/功能建议：GitHub Issues
 - 安全与隐私：见 `docs/09-security-privacy.md`
-- 商业合作：[邮箱]
+- 商业合作：hhdaxia@qq.com
 
 hotpot 健康家不提供诊断或治疗建议；如有不适，请及时就医。
 
