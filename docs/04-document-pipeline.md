@@ -20,10 +20,12 @@
 | --- | --- | --- |
 | PDF（有文本层） | `pdf_text`：PyMuPDF 抽文本 + 坐标 | 最快最准，优先走这条 |
 | PDF（扫描/图片型） | 渲染为 200-300 DPI PNG → `ocr` | 逐页判定，同一 PDF 可混合 |
-| JPG/PNG/WEBP/HEIC | 直接 `ocr` | HEIC 先转 PNG；超过 4000px 长边先缩放 |
-| 多页拼接照片 | `ocr` + 版面块排序 | 依靠阅读顺序恢复，不假设单页 |
+| JPG/JPEG、PNG、WebP、BMP、TIFF、HEIC/HEIF | 先转多页 PDF，再走主管线 | 无文本层，逐页自动路由到 `ocr` |
+| GIF 及其他格式 | 拒绝（415 `unsupported_media`） | 不支持动图与办公文档 |
 
-限制：单文件 ≤ 50MB、≤ 300 页；批量 ≤ 20 个；同一 `sha256` 直接命中已有文档，提示"已存在"并提供跳转。
+图片转 PDF（`ingest/image.py`）：Pillow 打开并 `verify()` → `exif_transpose` 纠正手机拍照方向 → 去 alpha（白底合成）转 RGB → 多帧 TIFF 每帧一页全部写入 → 像素超 50MP 拒绝（防 decompression bomb）、最长边超 3000px 等比降采样 → 页面尺寸按 200 DPI 从像素换算成点。转换后落库 `mime=application/pdf`、`file_size` 记转换后大小；重复检测仍用原始上传字节的 `sha256`。格式判定按 magic bytes + 扩展名交叉校验，不信 content-type（iPhone HEIC 常是 `application/octet-stream`）；HEIC 依赖 pillow-heif，缺解码器返回 415 并明确提示。
+
+限制：单文件 ≤ 25MB、≤ 300 页；同一 `sha256` 直接命中已有文档，提示"已存在"并提供跳转。
 
 ## 3. 状态机
 

@@ -554,6 +554,8 @@ member_id=mem_01H...&file=@2026体检.pdf
 
 重复文件（同 `sha256`）：`200` + `{"duplicate": true, "document_id": "doc_existing"}`，不新建。
 
+支持的文件（按 magic bytes 判定，扩展名交叉校验，不信 content-type）：PDF；JPG/JPEG、PNG、WebP、BMP、TIFF（多页全收）、HEIC/HEIF。图片在上传时转成多页 PDF 落库（`mime=application/pdf`，`file_size` 为转换后大小，重复检测用原始上传字节的 `sha256`），随后走统一的解析/OCR 管线，页图与 bbox 行为与 PDF 一致。单文件 ≤ 25MB。
+
 ### 4.3 问答（SSE）
 
 ```http
@@ -585,6 +587,8 @@ data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 | HTTP | code | 含义 | 前端行为 |
 | --- | --- | --- | --- |
 | 400 | `invalid_argument` | 参数缺失/格式错 | 表单提示 |
+| 400 | `invalid_image` | 图片损坏或无法解码 | 提示重新导出/拍摄 |
+| 400 | `image_too_large` | 图片像素超 50MP 上限 | 提示压缩后再导入 |
 | 400 | `external_url_forbidden` | base_url 指向公网且未开 `FHK_ALLOW_EXTERNAL` | 红字隐私提示 |
 | 401 | `unauthenticated` | 未登录/会话过期 | 跳登录 |
 | 403 | `forbidden_member` | 无权访问该成员 | 提示并禁止 |
@@ -594,8 +598,8 @@ data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 | 409 | `state_conflict` | 文档状态不允许该操作 | 刷新 |
 | 409 | `revision_conflict` | 设置被他人先行修改 | 提示刷新后重试 |
 | 409 | `reindex_running` | 重建索引进行中，重复触发 | 显示进度 |
-| 413 | `file_too_large` | 超过 50MB | 提示压缩/拆分 |
-| 422 | `unsupported_format` | 格式不支持 | 提示支持列表 |
+| 413 | `file_too_large` | 超过 25MB | 提示压缩/拆分 |
+| 415 | `unsupported_media` | 格式不支持、扩展名与内容不符、缺 HEIC 解码器 | 提示支持列表 |
 | 429 | `rate_limited` | 上传/问答过频 | 退避提示 |
 | 500 | `internal_error` | 未预期错误 | 报错 + request_id |
 | 503 | `model_unavailable` | 模型服务不可用 | 降级提示 |

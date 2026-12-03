@@ -28,7 +28,7 @@ M3 未建：`app/worker`（导入仍是请求内同步，OCR/嵌入耗时在本�
 make db-up && make migrate     # 起库并建表（docker compose db，55432）
 make dev                       # :8000，/api/docs
 make rerank                    # 重排服务 :8082（可选；不起则问答自动降级并注明）
-make test                      # 无数据库时集成测试自动跳过（共 146 条）
+make test                      # 无数据库时集成测试自动跳过（共 163 条）
 make lint typecheck
 ```
 
