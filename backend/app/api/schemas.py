@@ -8,6 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.settings.schema import HouseholdConfig
+
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 Sex = Literal["male", "female", "other", "unknown"]
 Role = Literal["owner", "member", "viewer"]
@@ -356,3 +358,48 @@ class MemberOverviewOut(BaseModel):
     timeline: list[TimelineItemOut]
     document_count: int
     pending_count: int
+
+
+# ---------- M4：设置（契约见 docs/06 第 4.7 节） ----------
+
+
+class SectionStatusOut(BaseModel):
+    ok: bool
+    latency_ms: int
+    detail: str
+    model: str | None = None
+    dim: int | None = None
+
+
+class ReindexOut(BaseModel):
+    state: Literal["idle", "running", "done", "failed"]
+    total: int
+    done: int
+    error: str | None = None
+
+
+class SettingsOut(BaseModel):
+    revision: int
+    updated_at: datetime | None
+    updated_by: str | None
+    allow_external: bool
+    config: HouseholdConfig
+    defaults: HouseholdConfig  # env 默认值，供"恢复默认"使用
+    sources: dict[str, str]
+    health: dict[str, SectionStatusOut]
+    embed_stale_chunks: int
+    reindex: ReindexOut
+
+
+class SettingsPutIn(BaseModel):
+    revision: int = Field(ge=0)
+    config: HouseholdConfig
+
+
+class SettingsTestIn(BaseModel):
+    sections: list[str] | None = None
+    config: HouseholdConfig | None = None  # 不传则测当前生效配置
+
+
+class SettingsTestOut(BaseModel):
+    results: dict[str, SectionStatusOut]
