@@ -20,7 +20,8 @@ open http://127.0.0.1:8080
 | `styles.css` | 全站样式与响应式断点（1020 / 820 / 620） |
 | `app.js` | 仅导航高亮；内容不依赖 JS 可见 |
 | `404.html` | GitHub Pages 404 |
-| `robots.txt` | 允许抓取 |
+| `robots.txt` | 允许抓取并声明 sitemap |
+| `sitemap.xml` | 单页 sitemap |
 | `assets/` | 标志、图标、OG 图 |
 
 ## 部署
@@ -31,7 +32,7 @@ open http://127.0.0.1:8080
 2. Actions 构建 `website/` 为 Pages artifact。
 3. GitHub Pages 发布到 `https://dada-liu.github.io/hotpot-health-family/`。
 
-首次部署需在仓库 Settings → Pages → Build and deployment 选择 **GitHub Actions**。当前已通过 API 开启。
+首次部署需在仓库 Settings → Pages → Build and deployment 选择 **GitHub Actions**。当前已上线：<https://dada-liu.github.io/hotpot-health-family/>。
 
 ## 修改规则
 
