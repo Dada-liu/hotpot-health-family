@@ -23,11 +23,10 @@ ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
 sys.path.insert(0, str(ROOT / "backend"))
 
-from sqlalchemy import select  # noqa: E402
-
-from app.core.db import get_session_factory  # noqa: E402
-from app.core.ids import new_id  # noqa: E402
-from app.store.models import AppUser, Household, Member  # noqa: E402
+from app.core.db import get_session_factory
+from app.core.ids import new_id
+from app.store.models import AppUser, Household, Member
+from sqlalchemy import select
 
 
 @dataclass(frozen=True)
