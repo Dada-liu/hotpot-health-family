@@ -2,20 +2,51 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { ApiError } from "@/api/client";
-import { getMemberOverview, listMembers } from "@/api/members";
-import type { Member, MemberOverview } from "@/api/types";
+import { getMemberOverview, listMembers, updateMember } from "@/api/members";
+import type { Member, MemberCreate, MemberOverview } from "@/api/types";
+import { useSessionStore } from "@/stores/session";
 import { ageLabel, sexLabel } from "@/utils/format";
+import { canEditMember } from "@/utils/permissions";
 import { DOC_TYPE_LABEL } from "@/utils/documents";
 import EmptyState from "@/components/EmptyState.vue";
+import MemberFormDialog from "@/components/MemberFormDialog.vue";
 import TrendChart from "@/components/TrendChart.vue";
 
 const route = useRoute();
+const session = useSessionStore();
 const memberId = computed(() => String(route.params.id ?? ""));
 
 const member = ref<Member | null>(null);
 const overview = ref<MemberOverview | null>(null);
 const loading = ref(true);
 const loadError = ref("");
+
+const editOpen = ref(false);
+const saving = ref(false);
+const editError = ref("");
+
+const canEdit = computed(() => (member.value ? canEditMember(session.user, member.value) : false));
+
+function openEdit() {
+  editError.value = "";
+  editOpen.value = true;
+}
+
+async function saveEdit(payload: MemberCreate) {
+  if (!member.value) return;
+  saving.value = true;
+  editError.value = "";
+  try {
+    const updated = await updateMember(member.value.id, payload);
+    member.value = updated;
+    if (overview.value) overview.value.name = updated.name;
+    editOpen.value = false;
+  } catch (err) {
+    editError.value = err instanceof ApiError ? err.message : "保存失败，检查网络后重试";
+  } finally {
+    saving.value = false;
+  }
+}
 
 const FLAG_TEXT = { high: "偏高", low: "偏低", normal: "正常", unknown: "未标注" } as const;
 const DOC_STATUS: Record<string, string> = {
@@ -77,6 +108,7 @@ onMounted(load);
           </p>
         </div>
         <div class="page-head__actions">
+          <button v-if="canEdit" class="btn" type="button" @click="openEdit">编辑资料</button>
           <RouterLink class="btn" :to="{ name: 'documents', query: { member: overview.member_id } }">
             看全部资料
           </RouterLink>
@@ -177,5 +209,14 @@ onMounted(load);
         </section>
       </template>
     </template>
+
+    <MemberFormDialog
+      :open="editOpen"
+      :busy="saving"
+      :error="editError"
+      :member="member"
+      @close="editOpen = false"
+      @submit="saveEdit"
+    />
   </div>
 </template>

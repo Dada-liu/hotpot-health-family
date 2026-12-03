@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { ApiError, request } from "@/api/client";
+import { updateMember } from "@/api/members";
 import type { Member, MemberCreate } from "@/api/types";
 import { useSessionStore } from "@/stores/session";
 import { ageLabel, initial, sexLabel } from "@/utils/format";
+import { canEditMember } from "@/utils/permissions";
 import ConfirmDeleteDialog from "@/components/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import MemberFormDialog from "@/components/MemberFormDialog.vue";
@@ -15,8 +17,9 @@ const loading = ref(true);
 const loadError = ref("");
 
 const formOpen = ref(false);
-const creating = ref(false);
-const createError = ref("");
+const editingMember = ref<Member | null>(null);
+const saving = ref(false);
+const formError = ref("");
 
 const deleteTarget = ref<Member | null>(null);
 const deleting = ref(false);
@@ -38,22 +41,39 @@ async function load() {
   }
 }
 
+function canEdit(member: Member): boolean {
+  return canEditMember(session.user, member);
+}
+
 function openForm() {
-  createError.value = "";
+  editingMember.value = null;
+  formError.value = "";
   formOpen.value = true;
 }
 
-async function create(payload: MemberCreate) {
-  creating.value = true;
-  createError.value = "";
+function openEdit(member: Member) {
+  editingMember.value = member;
+  formError.value = "";
+  formOpen.value = true;
+}
+
+async function save(payload: MemberCreate) {
+  saving.value = true;
+  formError.value = "";
   try {
-    const created = await request<Member>("/members", { method: "POST", json: payload });
-    members.value = [...members.value, created];
+    if (editingMember.value) {
+      const updated = await updateMember(editingMember.value.id, payload);
+      members.value = members.value.map((item) => (item.id === updated.id ? updated : item));
+    } else {
+      const created = await request<Member>("/members", { method: "POST", json: payload });
+      members.value = [...members.value, created];
+    }
     formOpen.value = false;
+    editingMember.value = null;
   } catch (err) {
-    createError.value = err instanceof ApiError ? err.message : "保存失败，检查网络后重试";
+    formError.value = err instanceof ApiError ? err.message : "保存失败，检查网络后重试";
   } finally {
-    creating.value = false;
+    saving.value = false;
   }
 }
 
@@ -160,6 +180,15 @@ onMounted(load);
               查看档案
             </RouterLink>
             <button
+              v-if="canEdit(member)"
+              class="btn btn--sm"
+              type="button"
+              :aria-label="`编辑成员 ${member.name} 的资料`"
+              @click="openEdit(member)"
+            >
+              编辑资料
+            </button>
+            <button
               v-if="session.isOwner"
               class="btn btn--quiet-danger"
               type="button"
@@ -175,10 +204,11 @@ onMounted(load);
 
     <MemberFormDialog
       :open="formOpen"
-      :busy="creating"
-      :error="createError"
+      :busy="saving"
+      :error="formError"
+      :member="editingMember"
       @close="formOpen = false"
-      @submit="create"
+      @submit="save"
     />
 
     <ConfirmDeleteDialog

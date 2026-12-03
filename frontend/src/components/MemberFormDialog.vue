@@ -5,13 +5,17 @@ import AppCheckbox from "@/components/controls/AppCheckbox.vue";
 import AppCombobox from "@/components/controls/AppCombobox.vue";
 import AppDateField from "@/components/controls/AppDateField.vue";
 import AppSelect from "@/components/controls/AppSelect.vue";
-import type { MemberCreate } from "@/api/types";
+import type { Member, MemberCreate } from "@/api/types";
 
-const props = defineProps<{
-  open: boolean;
-  busy: boolean;
-  error: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    busy: boolean;
+    error: string;
+    member?: Member | null;
+  }>(),
+  { member: null },
+);
 
 const emit = defineEmits<{
   close: [];
@@ -39,6 +43,18 @@ function emptyForm() {
   };
 }
 
+function fromMember(member: Member) {
+  return {
+    name: member.name,
+    relation: member.relation,
+    sex: member.sex as string,
+    birth_date: member.birth_date ?? "",
+    aliases: member.aliases.join("、"),
+    is_minor: member.is_minor,
+    note: member.note ?? "",
+  };
+}
+
 const form = ref(emptyForm());
 const moreEl = ref<HTMLDetailsElement | null>(null);
 const touched = ref(false);
@@ -47,7 +63,7 @@ watch(
   () => props.open,
   (open) => {
     if (open) {
-      form.value = emptyForm();
+      form.value = props.member ? fromMember(props.member) : emptyForm();
       touched.value = false;
       if (moreEl.value) moreEl.value.open = false;
     }
@@ -98,8 +114,12 @@ function submit() {
 <template>
   <AppDialog
     :open="open"
-    title="添加成员"
-    description="成员是档案的归属单位，之后每份报告都要选择一位成员。"
+    :title="member ? '编辑成员' : '添加成员'"
+    :description="
+      member
+        ? '修改成员的基本信息，保存后立即生效。'
+        : '成员是档案的归属单位，之后每份报告都要选择一位成员。'
+    "
     @close="emit('close')"
   >
     <form id="member-form" class="stack" novalidate @submit.prevent="submit">
@@ -202,7 +222,7 @@ function submit() {
     <template #footer>
       <button class="btn" type="button" :disabled="busy" @click="emit('close')">取消</button>
       <button class="btn btn--primary" type="submit" form="member-form" :disabled="!canSubmit">
-        {{ busy ? "保存中…" : "保存成员" }}
+        {{ busy ? "保存中…" : member ? "保存修改" : "保存成员" }}
       </button>
     </template>
   </AppDialog>

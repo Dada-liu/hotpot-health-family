@@ -142,6 +142,23 @@ def member_user(db_session: Session, owner_client: TestClient) -> dict[str, str]
     return {"email": user.email, "password": "mother2026ok", "member_id": member.id}
 
 
+@pytest.fixture
+def viewer_user(db_session: Session, owner_client: TestClient) -> dict[str, str]:
+    """在张家里建一个 viewer 角色账号（不绑定成员）。"""
+    household = db_session.query(Household).first()
+    assert household is not None
+    user = AppUser(
+        id="usr_test_viewer",
+        household_id=household.id,
+        email="viewer@example.com",
+        password_hash=hash_password("viewer2026ok"),
+        role="viewer",
+    )
+    db_session.add(user)
+    db_session.commit()
+    return {"email": user.email, "password": "viewer2026ok"}
+
+
 # ---------- M1：测试用 PDF 生成 ----------
 
 

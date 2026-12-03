@@ -21,6 +21,9 @@ export interface MemberCreate {
   note: string | null;
 }
 
+/** 编辑成员的请求体（PATCH /api/members/{id}），字段全可选。 */
+export type MemberPatch = Partial<MemberCreate>;
+
 export interface User {
   id: string;
   household_id: string;
