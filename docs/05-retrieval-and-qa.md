@@ -520,6 +520,26 @@ M2 只多了一个"会话"维度，检索与生成链路没变：
 
 OCR 实装（docs/04 第 5.1 节落地）：逐页判定文本层（`<80` 字符或 CJK 占比 `<0.15` 走 OCR），pymupdf 渲染 300 DPI → RapidOCR 出行框 → 纵坐标聚类回表格行 → 行框映射回 PDF 点坐标，复用指标行识别，产出仍全部进待确认。引擎不可用时薄文本页文档落 `needs_review / need_ocr`（行为与 M1 一致）。
 
+### 10.4 M4 实装状态（家庭级模型配置）
+
+第 10 节的参数从"代码常量"变为"env 默认 + 家庭级覆盖"：owner 在设置页修改，落 `app_setting`（docs/06 第 2.7 节），保存后下一条请求生效，不需要重启。默认值不变（`k_dense=40`、`k_lexical=20`、`rrf_k=60`、`rerank_in(candidate_k)=30`、`rerank_out(top_n)=8`），旧值即现默认值，无语义变化；`final_k=8` 是新增的"进答案上限"，此前由 `rerank_out` 与证据包 6 条隐式承担。
+
+| 项 | 口径 |
+| --- | --- |
+| 来源优先级 | `app_setting.config`（DB 差集）> `FHK_*` env > schema 字面默认；GET 返回逐字段来源（db/default） |
+| 注入方式 | `load_config(db, household_id)` 返回强类型 `EffectiveConfig`；模型客户端按 `(household_id, revision)` 缓存，revision 变化关闭旧客户端 |
+| 温度 | `llm.temperature`（默认 0.2）此前硬编码在 `chat()`，M4 起可配 |
+| OCR 阈值 | `ocr.min_text_chars`（默认 80）与 `ocr.dpi`（默认 300）接入导入流水线；`ocr.enabled=false` 时扫描页直接落 `need_ocr` |
+| 公网边界 | embed/rerank/llm 的 `base_url` 仅允许 loopback/私网；`FHK_ALLOW_EXTERNAL=true` 才放行，UI 红字警告 |
+| 嵌入模型隔离 | dense 检索只取 `chunk.model_rev == 当前 embed.model` 的 chunk；换模型后旧向量不参与排序 |
+
+嵌入模型更换与重建索引：
+
+1. 保存新 embed model 后，`GET /settings/models` 的 `embed_stale_chunks > 0`，设置页显示"需重建索引"。
+2. 重建完成前，dense 路对旧向量返回空：若库内存在 model_rev 落后的 chunk，检索标 `embedding_stale` 降级（字面召回兜底，答案 `degraded=true`，note 说明原因）——不静默混用旧向量空间。
+3. `POST /settings/models/reindex` 后台分批重嵌（批大小 `embed.batch_size`），全部 chunk 的 `model_rev` 更新为当前模型后状态 `done`，dense 恢复；同一家庭同一时间只允许一个任务（重复触发 409）。
+4. 重建状态保存在进程内存，重启回到 idle；未完成的 chunk 仍被 model_rev 过滤排除，重新触发即可续跑。
+
 ## 11. 验收
 
 
@@ -539,7 +559,8 @@ OCR 实装（docs/04 第 5.1 节落地）：逐页判定文本层（`<80` 字符
 | 故障 | 检测 | 检索行为 | 答案行为 | 用户可见 |
 | --- | --- | --- | --- | --- |
 | Ollama 嵌入不可用 | `/api/embed` 连接失败/超时/维度不符（重试 2 次后判负） | 退回纯字面召回 | narrative 照常（生成不受影响）；改写问法召回率下降 | `degraded=true`，note："向量模型暂不可用，本次仅按字面命中检索。" |
-| 重排服务不可用 | `/rerank` 超时 5s 或任意错误 | 用 RRF 融合原序；"有没有答案"退回字面门控 | narrative 照常 | `degraded=true`，note："重排服务暂不可用，本次按融合分数排序。" |
+| 嵌入模型已更换、索引未重建（M4） | dense 只取 `model_rev == 当前模型` 的 chunk；存在落后 chunk 且 dense 路为空 | 字面召回兜底，旧向量不参与排序 | narrative 照常 | `degraded=true`，note："嵌入模型已更换，索引重建完成前本次仅按字面命中检索。"；设置页提示重建 |
+| 重排服务不可用 | `/rerank` 超时（默认 5s，可配）或任意错误 | 用 RRF 融合原序；"有没有答案"退回字面门控 | narrative 照常 | `degraded=true`，note："重排服务暂不可用，本次按融合分数排序。" |
 | LLM 不可用 | `/api/chat` 超时 30s / 输出非 JSON / 引用校验不过（重试 1 次） | 不变 | 模板摘录兜底（M1 行为） | `degraded=true`，note："生成模型暂不可用或引用校验未通过，以下为原文摘录。" |
 | OCR 未安装/初始化失败 | `import rapidocr` 失败或引擎初始化异常 | 不涉及 | 薄文本页文档落 `needs_review / need_ocr`（与 M1 一致），不标记 failed | 界面"扫描件待识别"，可重试 |
 | OCR 单页识别失败 | 引擎调用异常 | 不涉及 | 该页按无文本处理；整份仍无文本则 `need_ocr` | 同上 |

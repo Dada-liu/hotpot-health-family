@@ -268,6 +268,38 @@ M2 清单里只有提醒、概览、多轮、评测能在这台机器上确定�
 - OCR 对 11pt 小字的数字偶有全半角/空格误识别（已在引擎出口做 NFKC + 数字组拼接清洗）；识别失败的字段落待确认，不自动入档。
 - bge 与 Qwen3 的模型文件不进 git（2.2GB + 1.2GB，走 ModelScope/hf-mirror 下载，`models/rerank/README.md` 有命令）；`data/` 已在 `.gitignore`。
 
+### M4 设置页与家庭级模型配置 —— 已完成
+
+产出：
+
+- 存储：迁移 `0005_m4_app_setting` 建 `app_setting`（household 唯一、`config` JSONB 只存与 env 默认的差集、`revision` 乐观锁、`updated_by/at`）；无行 = 全走 env 默认。
+- 服务：`app/settings/`（schema / service / reindex）。`load_config` 合并 env 默认 + DB 差集并标注逐字段来源；`save_config` 同配置不 bump、revision 冲突 409；`test_config` 分组并发测试，单项超时不超过该组配置。
+- 注入：Ollama/Rerank 客户端按 `(household_id, revision)` 缓存，保存后旧客户端关闭替换，下一条请求生效；`chat()` 温度、rerank `top_n/candidate_k`、OCR 阈值/DPI、检索 k 值全部从配置取。`qa/service`、`retrieve/search`、`qa/generate`、`ingest/pipeline` 不再读 `get_settings()` 的模型位。
+- API：`/api/settings/models` GET/PUT + `/models/test` + `/models/reindex`（POST/GET），全部 `require_owner`；公网 base_url 未开 `FHK_ALLOW_EXTERNAL` 时 400。
+- 向量隔离：dense 只取 `chunk.model_rev == 当前 embed.model`；模型更换后重建完成前标 `embedding_stale` 字面降级（不混用旧向量）；`POST /models/reindex` 后台分批重嵌，状态机 idle/running/done/failed，同家庭同时一个任务。
+- 前端：`/settings`（ownerOnly 路由守卫 + 侧栏入口仅 owner 可见）；五组卡片（嵌入/重排/生成/OCR/检索参数）、状态点、逐字段来源、测试连接、恢复默认、底部保存栏 + toast；embed 模型变更黄色提醒 + 重建进度；公网地址红字隐私警告。
+
+实交付对照与偏差：
+
+| 任务书口径 | 状态 | 说明 |
+| --- | --- | --- |
+| A–D 组可改、E 组（检索参数）可只读 | 全量可改 | k 值管线本就从参数走，开放成本与只读相同 |
+| `api_key` 预留（加密存储） | 未做 | 本地 Ollama 无 key；schema `extra="forbid"`，后续加字段即迁移差集，不留半成品 |
+| 重建索引进度持久化 | 进程内存 | 单进程部署够用；重启回 idle，未完成 chunk 仍被 model_rev 过滤，重新触发即续跑 |
+| `final_k` 与 `top_n` | 两个旋钮 | `top_n` 管重排输出，`final_k` 管进答案上限（重排关闭时也生效）；默认都是 8 |
+
+验收证据（本机实测，2026-12-03）：
+
+- `pytest` 143 条全绿（M3 的 112 + 新增 31：schema 单元 17、设置集成 14），`ruff check app tests`、`mypy app`、`npm run typecheck`、`npm run build` 干净。
+- 迁移 `0005` 在 docker db 上 upgrade/downgrade/upgrade 通过。
+- 集成覆盖：owner GET/PUT/test 200；member/viewer 403；未登录 401；非法字段 400；公网 URL 400；相同配置不 bump；revision 冲突 409；死端口重排测试失败但可保存；embed model 变更后 dense 隔离 + `embedding_stale` 降级 + 重建后恢复。
+
+代价与已知欠账：
+
+- 重建状态在进程内存，多进程部署（多 uvicorn worker）会各有一份——当前单进程部署不受影响，上 worker 时挪进 `job` 表。
+- 设置页健康探测每次 GET 都打一轮（并发、单项 ≤2s）；本机延迟可忽略，远端端点慢时页面加载会上限 2s。
+- member/viewer 的"我的偏好"（如每成员默认成员筛选）不在本期范围，`app_setting` 只有家庭维度。
+
 总计约 8-10 周（单人全职）。若只能业余投入，按 1.6 倍估算。
 
 ## 5. 测试策略

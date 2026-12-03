@@ -8,7 +8,7 @@
 
 ## 约定
 
-- 配置全部来自 `app/core/config.py` 的 `FHK_*` 变量（Ollama 地址、模型名、超时、重排服务地址），本目录不读环境变量。
+- 业务代码经 `get_client_for(cfg)` / `get_reranker_for(cfg)` 拿客户端，`cfg` 是来自 `app/settings` 的家庭 `EffectiveConfig`；客户端按 `(household_id, revision)` 缓存，保存配置后关旧换新。`get_client()` / `get_reranker()` 留给 env 默认场景（评测脚本）。本目录不读环境变量。
 - 所有客户端失败返回 `None` 或抛 `ModelUnavailable`，绝不把模型故障变成 500；降级语义由调用方决定（docs/05 的降级矩阵）。
 - 客户端只做协议与重试，不做业务判断（不决定 top-k、不改写文本）。
 - 重排模型权重只在独立进程加载（models/rerank 服务，ADR-10）；API 进程不加载 torch 权重。

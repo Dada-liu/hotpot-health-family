@@ -15,8 +15,11 @@ service.
 
 ## Rules
 
-- Config comes only from `app/core/config.py` (`FHK_*`: Ollama URL, model
-  names, timeouts, rerank service URL). Never read env vars here.
+- Business code gets clients via `get_client_for(cfg)` / `get_reranker_for(cfg)`
+  with the household `EffectiveConfig` from `app/settings`; clients are cached
+  by `(household_id, revision)` and replaced on save. `get_client()` /
+  `get_reranker()` remain for env-default contexts (eval scripts). Never read
+  env vars here.
 - Clients fail as `None` or raise `ModelUnavailable`; a model outage must
   never surface as a 500. Degradation semantics live with the caller
   (docs/05 degradation matrix).

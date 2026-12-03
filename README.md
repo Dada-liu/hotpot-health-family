@@ -8,7 +8,7 @@
 
 * 输入依据：[PRD.md](PRD.md)（不改写，作为唯一原始需求）
 
-* 当前状态：**M3 已交付**（v0.4，模型版）——在 M2 的确定性版之上接入本机模型：向量检索（qwen3-embedding + HNSW）、重排（bge-reranker-v2-m3，独立进程）、LLM 生成（qwen2.5:14b，证据约束 + 引用校验）、扫描件 OCR（RapidOCR），降级矩阵与延迟实测见 [docs/10-implementation.md](docs/10-implementation.md) 第 4 节 M3 段与 [docs/05-retrieval-and-qa.md](docs/05-retrieval-and-qa.md)。
+* 当前状态：**M4 已交付**——在 M3 模型版之上新增「设置」页：owner 按家庭配置嵌入 / 重排 / 生成 / OCR 与检索参数，保存即生效无需重启；嵌入模型更换后旧向量自动隔离并可一键重建索引；公网模型端点默认禁用。契约见 [docs/06-data-model-and-api.md](docs/06-data-model-and-api.md) 第 2.7、4.2.3 节，交付与验收见 [docs/10-implementation.md](docs/10-implementation.md) 第 4 节 M4 段。M3 的降级矩阵与延迟实测见 [docs/05-retrieval-and-qa.md](docs/05-retrieval-and-qa.md)。
 
 * 技术栈（PRD 指定）：Python + Vue + PostgreSQL/pgvector + bge-m3 + bge-reranker + LangGraph + 引用溯源 + 50 条自建 QA 评测集。
 
@@ -52,7 +52,7 @@
 
 每个目录都带 `README.md`（这一层干什么）与 `AGENTS.md`（改这一层怎么做）。父层只概述直接子目录，细节沉在子目录里。Markdown 是代码：契约、决策、验收先写进 `docs/`，再写代码。
 
-所有有代码的目录都带齐三份文档：`backend/`、`backend/app/`、`backend/app/api/`、`backend/app/core/`、`backend/app/store/`、`backend/app/ingest/`、`backend/app/retrieve/`、`backend/app/qa/`、`backend/eval/`、`backend/tests/`、`frontend/`、`infra/`、`eval/`、`models/`、`scripts/`。M3 要建的包（`worker`、模型客户端）在目录出现时同步补文档，不提前建空目录。
+所有有代码的目录都带齐三份文档：`backend/`、`backend/app/`、`backend/app/api/`、`backend/app/core/`、`backend/app/store/`、`backend/app/ingest/`、`backend/app/retrieve/`、`backend/app/qa/`、`backend/app/models/`、`backend/app/settings/`、`backend/eval/`、`backend/tests/`、`frontend/`、`infra/`、`eval/`、`models/`、`scripts/`。M3 要建的包（`worker`、模型客户端）在目录出现时同步补文档，不提前建空目录。
 
 ## 快速开始
 

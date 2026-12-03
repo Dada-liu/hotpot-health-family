@@ -466,6 +466,25 @@ CREATE TABLE audit_log (
 );
 ```
 
+### 2.7 家庭级设置（M4）
+
+```sql
+CREATE TABLE app_setting (
+  id           text PRIMARY KEY,
+  household_id text NOT NULL UNIQUE REFERENCES household(id) ON DELETE CASCADE,
+  config       jsonb NOT NULL DEFAULT '{}',     -- 只存与 env 默认值的差集，按 section 分组
+  revision     int  NOT NULL DEFAULT 1,         -- 乐观锁 + 模型客户端缓存键
+  updated_by   text REFERENCES app_user(id),
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
+```
+
+- 没有行 = 全部走 env 默认（`FHK_*`，见 `app/core/config.py`）；`config` 里只存 owner 改过的字段，未触碰的字段跟随 env 变化。
+- `config` 形状：`{"embed": {...}, "rerank": {...}, "llm": {...}, "ocr": {...}, "retrieval": {...}}`，字段与默认值见 4.2.3。加载时按 Pydantic schema 校验，损坏时回退纯默认（业务降级，不 500）。
+- `revision` 两个用途：PUT 乐观锁（不一致 409）；模型客户端按 `(household_id, revision)` 缓存，保存后旧客户端关闭替换，下一条请求即生效。
+- 迁移：`0005_m4_app_setting`（upgrade 建表；downgrade 删表，无数据损失之外的状态）。
+- 不存明文密钥：第一版本地 Ollama 无 key；后续如需 `api_key`，必须用 `secret_key` 加密存储，GET 只返回 `has_key`。
+
 ## 3. 迁移与版本
 
 - Alembic，单 head，文件名 `YYYYMMDDHHMM_<slug>.py`。
@@ -566,11 +585,15 @@ data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 | HTTP | code | 含义 | 前端行为 |
 | --- | --- | --- | --- |
 | 400 | `invalid_argument` | 参数缺失/格式错 | 表单提示 |
+| 400 | `external_url_forbidden` | base_url 指向公网且未开 `FHK_ALLOW_EXTERNAL` | 红字隐私提示 |
 | 401 | `unauthenticated` | 未登录/会话过期 | 跳登录 |
 | 403 | `forbidden_member` | 无权访问该成员 | 提示并禁止 |
+| 403 | `forbidden_role` | 角色无权执行（如非 owner 调设置） | 提示并禁止 |
 | 404 | `not_found` | 资源不存在或已删除 | 空态 |
 | 409 | `duplicate_document` | 文件已存在 | 跳已有文档 |
 | 409 | `state_conflict` | 文档状态不允许该操作 | 刷新 |
+| 409 | `revision_conflict` | 设置被他人先行修改 | 提示刷新后重试 |
+| 409 | `reindex_running` | 重建索引进行中，重复触发 | 显示进度 |
 | 413 | `file_too_large` | 超过 50MB | 提示压缩/拆分 |
 | 422 | `unsupported_format` | 格式不支持 | 提示支持列表 |
 | 429 | `rate_limited` | 上传/问答过频 | 退避提示 |
@@ -613,6 +636,35 @@ data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 - 没有 `/conversations` 列表、`/reviews`、`/reviews/batch-confirm`、`/members/{id}/costs`、`/settings`、`/export`、`/metrics`；本轮只现实装了的路径。
 - `POST /occurrences/{id}/done|skip` 合成了一个 `/action`，顺延带 `minutes`（10–1440），避免四个几乎相同的端点。
 - 提醒的 sweep 不在请求外后台跑：`GET /notifications`、`GET/PATCH /reminders` 时先展开并认领到期项。没有 worker，也就没有"没人访问也准时投递"。
+
+### 4.2.3 M4 实装差异（设置）
+
+新增 `/api/settings/**`，全部 `require_owner`（member/viewer 403，未登录 401）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/settings/models` | 生效配置 + `defaults`（env 默认）+ 逐字段来源 `sources`（db/default）+ `revision`/`updated_at`/`updated_by` + 各服务健康 `health`（embed/rerank/llm/ocr 的 ok、latency_ms、detail、model）+ `embed_stale_chunks` + 重建状态 `reindex` |
+| PUT | `/settings/models` | 整体保存，body `{revision, config}`；返回同 GET。相同配置不 bump revision；revision 不一致 409 `revision_conflict` |
+| POST | `/settings/models/test` | body `{sections?: [...], config?}`；不传 config 测当前生效配置。逐项返回 `{ok, latency_ms, detail, model, dim}`；单项超时不超过该组 `timeout_s` |
+| POST | `/settings/models/reindex` | 202 启动后台重建（重嵌全部 chunk 并更新 `model_rev`）；进行中重复触发 409 `reindex_running` |
+| GET | `/settings/models/reindex` | 重建状态 `{state: idle/running/done/failed, total, done, error}` |
+
+可配置字段（默认值；来源标注 db/default）：
+
+| 分组 | 字段 |
+| --- | --- |
+| `embed` | `base_url`(http://127.0.0.1:11434)、`model`(qwen3-embedding:0.6b)、`timeout_s`(15)、`batch_size`(32)、`dim`(1024，只读 Literal) |
+| `rerank` | `enabled`(true)、`base_url`(http://127.0.0.1:8082)、`model`(展示用)、`timeout_s`(5)、`top_n`(8)、`candidate_k`(30) |
+| `llm` | `base_url`(http://127.0.0.1:11434)、`model`(qwen2.5:14b-instruct-q4_K_M)、`temperature`(0.2，0–1)、`timeout_s`(30) |
+| `ocr` | `enabled`(true)、`min_text_chars`(80)、`dpi`(300)、`engine`(rapidocr，只读 Literal) |
+| `retrieval` | `dense_k`(40)、`lexical_k`(20)、`rrf_k`(60)、`final_k`(8) |
+
+边界：
+
+- `embed/rerank/llm.base_url` 只允许 loopback/私网（127.0.0.1、localhost、::1、10/8、172.16/12、192.168/16；非 IP 主机名按外部处理）。`FHK_ALLOW_EXTERNAL=true` 才放行公网，PUT/test 否则 400 `external_url_forbidden`。
+- 连接测试失败不阻止保存；业务请求走 docs/05 第 12 节降级矩阵，不 500。
+- 嵌入模型变更后旧向量不参与 dense（`chunk.model_rev` 过滤），重建完成前自动字面降级并标 `embedding_stale`；`GET /settings/models` 的 `embed_stale_chunks > 0` 提示需重建。
+- 4.1 里的 `GET/PATCH /settings`（模型、通知、隐私开关）由本节的 `/settings/models` 系列替代；通知与隐私开关仍未实装。
 
 ## 5. 一致性与并发
 
