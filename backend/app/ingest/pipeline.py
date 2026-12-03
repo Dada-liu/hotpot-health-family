@@ -22,15 +22,15 @@ from app.ingest.pdf import (
 )
 from app.models.ocr import ModelUnavailable as OcrUnavailable
 from app.models.ocr import OcrLine, get_engine
-from app.models.ollama import ModelUnavailable, get_client
+from app.models.ollama import ModelUnavailable, get_client_for
+from app.settings.schema import OcrConfig
+from app.settings.service import load_config
 from app.store.models import Block, Chunk, ChunkParent, Document, DocumentPage, LabResult
 
 logger = logging.getLogger(__name__)
 
 PARSER = "pymupdf"
 PARSER_VERSION = "1.28"
-EMBED_BATCH = 32
-OCR_DPI = 300  # docs/04 第 2 节：扫描页渲染 200-300 DPI；识别小字号取上限
 
 
 def _cluster_rows(lines: list[OcrLine]) -> list[OcrLine]:
@@ -72,13 +72,15 @@ def _cluster_rows(lines: list[OcrLine]) -> list[OcrLine]:
     return merged
 
 
-def _ocr_thin_pages(parsed_pages: list[ParsedPage], data: bytes) -> set[int]:
+def _ocr_thin_pages(
+    parsed_pages: list[ParsedPage], data: bytes, ocr_cfg: OcrConfig
+) -> set[int]:
     """对文本层过薄的页跑 OCR，行框映射回 PDF 点坐标。返回走了 OCR 的页号。
 
     OCR 引擎不可用或单页识别失败时跳过该页（保持薄文本，最终由调用方按
     need_ocr 处理）；任何情况下不让异常冒泡进主流程。
     """
-    thin = [page for page in parsed_pages if is_thin(page.text)]
+    thin = [page for page in parsed_pages if is_thin(page.text, ocr_cfg.min_text_chars)]
     if not thin:
         return set()
     try:
@@ -86,7 +88,7 @@ def _ocr_thin_pages(parsed_pages: list[ParsedPage], data: bytes) -> set[int]:
     except OcrUnavailable:
         logger.warning("ocr engine unavailable")
         return set()
-    images = render_pages(data, [page.page_no for page in thin], dpi=OCR_DPI)
+    images = render_pages(data, [page.page_no for page in thin], dpi=ocr_cfg.dpi)
     ocr_routed: set[int] = set()
     for page in thin:
         image = images.get(page.page_no)
@@ -125,14 +127,18 @@ def _ocr_thin_pages(parsed_pages: list[ParsedPage], data: bytes) -> set[int]:
 
 def ingest_document(db: Session, document: Document, data: bytes) -> Document:
     try:
+        cfg = load_config(db, document.household_id)
         parsed = parse_pdf(data)
         document.parser = PARSER
         document.parser_version = PARSER_VERSION
         document.page_count = parsed.page_count
 
-        ocr_routed = _ocr_thin_pages(parsed.pages, data)
+        if cfg.values.ocr.enabled:
+            ocr_routed = _ocr_thin_pages(parsed.pages, data, cfg.values.ocr)
+        else:
+            ocr_routed = set()
 
-        if parsed.char_count < 80 or cjk_ratio(parsed.text) < 0.15:
+        if parsed.char_count < cfg.values.ocr.min_text_chars or cjk_ratio(parsed.text) < 0.15:
             document.status = "needs_review"
             document.error_code = "need_ocr"
             db.commit()
@@ -240,9 +246,10 @@ def ingest_document(db: Session, document: Document, data: bytes) -> Document:
 
         # 批量嵌入：失败可跳过（dense 留空走字面召回），不把整份文档搞失败
         try:
-            embedder = get_client()
-            for start in range(0, len(pending_chunks), EMBED_BATCH):
-                batch = pending_chunks[start : start + EMBED_BATCH]
+            embedder = get_client_for(cfg)
+            batch_size = cfg.values.embed.batch_size
+            for start in range(0, len(pending_chunks), batch_size):
+                batch = pending_chunks[start : start + batch_size]
                 vectors = embedder.embed([chunk.text for chunk in batch], dims=1024)
                 for chunk, vector in zip(batch, vectors, strict=True):
                     if len(vector) == 1024:

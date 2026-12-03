@@ -13,11 +13,13 @@ from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.ingest.analyte import AnalyteDict
-from app.models.ollama import ModelUnavailable, OllamaClient
+from app.models.ollama import ModelUnavailable, OllamaClient, get_client_for
+from app.settings.reindex import stale_chunk_count
 from app.store.models import Chunk, LabResult
 
 if TYPE_CHECKING:
     from app.models.rerank import RerankClient
+    from app.settings.service import EffectiveConfig
 
 logger = logging.getLogger(__name__)
 
@@ -152,9 +154,15 @@ def dense_hits(
     question: str,
     embedder: OllamaClient,
     limit: int = K_DENSE,
+    model_rev: str | None = None,
 ) -> list[ChunkHit]:
-    """向量召回。过滤条件全部下推 SQL；dense IS NOT NULL 才有向量可比。"""
+    """向量召回。过滤条件全部下推 SQL；dense IS NOT NULL 才有向量可比。
+
+    只取 model_rev 与当前嵌入模型一致的 chunk：换模型后旧向量空间不同，
+    混用等于拿错的距离排序（重建完成前由字面召回兜底）。
+    """
     vector = embedder.embed([question], dims=1024)[0]
+    rev = model_rev or embedder.embed_model_rev
     # HNSW 召回参数：ef_search 越大召回越全、扫描越多（docs/05 第 10 节）
     db.execute(text(f"SET LOCAL hnsw.ef_search = {EF_SEARCH}"))
     distance = Chunk.dense.cosine_distance(vector)
@@ -165,6 +173,7 @@ def dense_hits(
             Chunk.member_id == member_id,
             Chunk.is_current.is_(True),
             Chunk.dense.is_not(None),
+            Chunk.model_rev == rev,
         )
         .order_by(distance)
         .limit(limit)
@@ -228,23 +237,43 @@ def hybrid_hits(
     question: str,
     *,
     embedder: OllamaClient | None = None,
-    limit: int = 30,
+    config: EffectiveConfig | None = None,
+    limit: int | None = None,
 ) -> RetrievalResult:
     """字面 + 向量双路召回，RRF 融合取前 limit。向量不可用退回纯字面并标降级。
 
     "有没有答案"的门控不在本函数：重排可用时由 rerank_pass 的 min_rerank_score
     决定（dense 独有候选可放行）；重排不可用时由调用方按字面命中过滤
-    （lexical 字段）。
+    （lexical 字段）。嵌入模型更换后、重建完成前，dense 只命中 model_rev 匹配
+    的 chunk；若因此一路为空则标 embedding_stale 降级。
     """
+    from app.settings.service import load_config
+
+    cfg = config or load_config(db, household_id)
+    retrieval = cfg.values.retrieval
+    # 融合上限 = 送重排的候选数（rerank.candidate_k，默认 30，与 M3 的 limit=30 一致）
+    final_limit = limit or cfg.values.rerank.candidate_k
+
     degradations: list[str] = []
-    lexical = lexical_hits(db, household_id, member_id, question, limit=K_LEXICAL)
+    lexical = lexical_hits(db, household_id, member_id, question, limit=retrieval.lexical_k)
     rankings: list[tuple[list[ChunkHit], float]] = [(lexical, W_LEXICAL)]
     used_dense = False
     try:
-        client = embedder or _embedder()
-        dense = dense_hits(db, household_id, member_id, question, client)
+        client = embedder or get_client_for(cfg)
+        dense = dense_hits(
+            db,
+            household_id,
+            member_id,
+            question,
+            client,
+            limit=retrieval.dense_k,
+            model_rev=cfg.values.embed.model,
+        )
         rankings.append((dense, W_DENSE))
         used_dense = True
+        if not dense and stale_chunk_count(db, household_id, cfg.values.embed.model) > 0:
+            logger.warning("dense index stale household=%s, lexical only", household_id)
+            degradations.append("embedding_stale")
     except ModelUnavailable:
         logger.warning("dense recall unavailable, lexical only")
         degradations.append("embedding")
@@ -253,7 +282,7 @@ def hybrid_hits(
         return RetrievalResult(
             hits=lexical, lexical=lexical, used_dense=False, degradations=degradations
         )
-    fused = rrf_fuse(rankings)[:limit]
+    fused = rrf_fuse(rankings, k=retrieval.rrf_k)[:final_limit]
     return RetrievalResult(
         hits=fused, lexical=lexical, used_dense=True, degradations=degradations
     )
@@ -273,7 +302,9 @@ def rerank_pass(
     question: str,
     *,
     client: RerankClient | None = None,
-    top_n: int = RERANK_OUT,
+    config: EffectiveConfig | None = None,
+    top_n: int | None = None,
+    candidate_k: int | None = None,
 ) -> list[ChunkHit] | None:
     """对融合候选按相关度重排，取前 top_n；不按绝对分数丢弃。
 
@@ -281,10 +312,12 @@ def rerank_pass(
     """
     if not hits:
         return []
-    from app.models.rerank import get_reranker
+    from app.models.rerank import get_reranker, get_reranker_for
 
-    scorer = client or get_reranker()
-    scores = scorer.score(question, [hit.chunk.text for hit in hits[:RERANK_IN]])
+    scorer = client or (get_reranker_for(config) if config is not None else get_reranker())
+    in_k = candidate_k or RERANK_IN
+    out_n = top_n or RERANK_OUT
+    scores = scorer.score(question, [hit.chunk.text for hit in hits[:in_k]])
     if scores is None:
         return None
     reranked = [
@@ -294,10 +327,10 @@ def rerank_pass(
             matched_terms=hit.matched_terms,
             source="reranked",
         )
-        for hit, score in zip(hits[:RERANK_IN], scores, strict=True)
+        for hit, score in zip(hits[:in_k], scores, strict=True)
     ]
     reranked.sort(key=lambda h: h.score, reverse=True)
-    return reranked[:top_n]
+    return reranked[:out_n]
 
 
 def _embedder() -> OllamaClient:

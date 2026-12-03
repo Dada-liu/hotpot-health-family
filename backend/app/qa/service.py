@@ -8,11 +8,11 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.ingest.analyte import AnalyteDict
 from app.qa import guard
 from app.qa.generate import generate_narrative
 from app.retrieve.search import ChunkHit, doc_label, hybrid_hits, lab_rows, rerank_pass
+from app.settings.service import load_config
 from app.store.models import Document, LabResult, Member
 
 FLAG_TEXT = {
@@ -171,13 +171,18 @@ def _template_narrative(db: Session, hits: list[ChunkHit]) -> Answer:
 
 _DEGRADATION_NOTES = {
     "embedding": "向量模型暂不可用，本次仅按字面命中检索。",
+    "embedding_stale": "嵌入模型已更换，索引重建完成前本次仅按字面命中检索。",
     "rerank": "重排服务暂不可用，本次按融合分数排序。",
     "llm": "生成模型暂不可用或引用校验未通过，以下为原文摘录。",
 }
 
 
 def _note(degradations: list[str]) -> str | None:
-    notes = [_DEGRADATION_NOTES[code] for code in ("embedding", "rerank", "llm") if code in degradations]
+    notes = [
+        _DEGRADATION_NOTES[code]
+        for code in ("embedding", "embedding_stale", "rerank", "llm")
+        if code in degradations
+    ]
     return "；".join(notes) if notes else None
 
 
@@ -211,10 +216,17 @@ def ask(db: Session, member: Member, question: str) -> Answer:
             answer.latency_ms = int((time.perf_counter() - started) * 1000)
             return answer
 
-    result = hybrid_hits(db, member.household_id, member.id, question)
+    cfg = load_config(db, member.household_id)
+    result = hybrid_hits(db, member.household_id, member.id, question, config=cfg)
     candidates = result.hits
-    if get_settings().rerank_enabled:
-        reranked = rerank_pass(candidates, question)
+    if cfg.values.rerank.enabled:
+        reranked = rerank_pass(
+            candidates,
+            question,
+            config=cfg,
+            top_n=cfg.values.rerank.top_n,
+            candidate_k=cfg.values.rerank.candidate_k,
+        )
         if reranked is not None:
             candidates = reranked
             result.used_rerank = True
@@ -225,6 +237,7 @@ def ask(db: Session, member: Member, question: str) -> Answer:
     else:
         lexical_ids = {hit.chunk.id for hit in result.lexical}
         hits = [hit for hit in candidates if hit.chunk.id in lexical_ids]
+    hits = hits[: cfg.values.retrieval.final_k]
 
     if not hits:
         answer = Answer(
@@ -237,7 +250,7 @@ def ask(db: Session, member: Member, question: str) -> Answer:
         return answer
 
     degradations = list(result.degradations)
-    generated = generate_narrative(db, question, hits)
+    generated = generate_narrative(db, question, hits, config=cfg)
     if generated is not None and not generated.sufficient:
         # 生成节点裁决证据不足（grade 语义）：确定性"没找到"话术，不用模型措辞
         answer = Answer(

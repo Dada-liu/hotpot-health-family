@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import httpx
+
+if TYPE_CHECKING:
+    from app.settings.service import EffectiveConfig
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +51,28 @@ class RerankClient:
         self._client.close()
 
 
+def get_reranker_for(cfg: EffectiveConfig) -> RerankClient:
+    """按 (household_id, revision) 缓存；revision 变化后旧客户端关闭替换。"""
+    key = (cfg.household_id, cfg.revision)
+    client = _clients.get(key)
+    if client is None:
+        for stale_key in [k for k in _clients if k[0] == cfg.household_id]:
+            _clients.pop(stale_key).close()
+        client = RerankClient(
+            base_url=cfg.values.rerank.base_url, timeout=cfg.values.rerank.timeout_s
+        )
+        _clients[key] = client
+    return client
+
+
+_clients: dict[tuple[str, int], RerankClient] = {}
+
+
 _client: RerankClient | None = None
 
 
 def get_reranker() -> RerankClient:
+    """env 默认单例（评测脚本等无家庭上下文场景）。"""
     global _client
     if _client is None:
         from app.core.config import get_settings
@@ -65,3 +87,6 @@ def reset_reranker() -> None:
     if _client is not None:
         _client.close()
     _client = None
+    for client in _clients.values():
+        client.close()
+    _clients.clear()

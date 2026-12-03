@@ -15,13 +15,17 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from typing import TYPE_CHECKING
 
 import pydantic
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models.ollama import ChatMessage, ModelUnavailable, get_client
+from app.models.ollama import ChatMessage, ModelUnavailable, get_client, get_client_for
 from app.retrieve.search import ChunkHit
+
+if TYPE_CHECKING:
+    from app.settings.service import EffectiveConfig
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +171,12 @@ def _build_messages(question: str, evidence: dict[str, ChunkHit]) -> list[ChatMe
     return [ChatMessage(role="system", content=SYSTEM_PROMPT), ChatMessage(role="user", content=user)]
 
 
-def generate_narrative(db: Session, question: str, hits: list[ChunkHit]) -> Generated | None:
+def generate_narrative(
+    db: Session,
+    question: str,
+    hits: list[ChunkHit],
+    config: EffectiveConfig | None = None,
+) -> Generated | None:
     """一次生成 + 校验；verify 失败按 docs/05 重写一次，仍失败返回 None。
 
     本函数不抛异常：任何模型/校验故障都由调用方退回模板答案。
@@ -177,11 +186,16 @@ def generate_narrative(db: Session, question: str, hits: list[ChunkHit]) -> Gene
         return None
     evidence = {f"S{index}": hit for index, hit in enumerate(hits[:MAX_EVIDENCE], start=1)}
     messages = _build_messages(question, evidence)
-    timeout = get_settings().llm_timeout
+    if config is not None:
+        client = get_client_for(config)
+        timeout = config.values.llm.timeout_s
+    else:
+        client = get_client()
+        timeout = get_settings().llm_timeout
 
     for attempt in range(2):
         try:
-            content = get_client().chat(messages, timeout=timeout)
+            content = client.chat(messages, timeout=timeout)
         except ModelUnavailable:
             logger.warning("llm generation unavailable attempt=%s", attempt)
             return None

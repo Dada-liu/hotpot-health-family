@@ -54,9 +54,9 @@ THIN_CHAR_MIN = 80
 THIN_CJK_MIN = 0.15
 
 
-def is_thin(text: str) -> bool:
+def is_thin(text: str, min_chars: int = THIN_CHAR_MIN) -> bool:
     """页面文本层过薄（扫描件/拍照/纯图）时需要 OCR。"""
-    return len(text.strip()) < THIN_CHAR_MIN or cjk_ratio(text) < THIN_CJK_MIN
+    return len(text.strip()) < min_chars or cjk_ratio(text) < THIN_CJK_MIN
 
 
 def render_pages(

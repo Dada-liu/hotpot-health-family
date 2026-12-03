@@ -294,6 +294,23 @@ class Delivery(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class AppSetting(Base):
+    """家庭级模型与检索配置。config 只存与 env 默认值的差集；无行 = 全用默认。"""
+
+    __tablename__ = "app_setting"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    household_id: Mapped[str] = mapped_column(
+        ForeignKey("household.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    config: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    updated_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
 class Conversation(Base):
     __tablename__ = "conversation"
 
