@@ -53,11 +53,6 @@ body,
   height: 100%;
 }
 
-/* 滚动条稳定：常驻纵向滚动条 + 预留 gutter，切页时 clientWidth 不变、内容不横跳 */
-html {
-  overflow-y: scroll;
-  scrollbar-gutter: stable;
-}
 
 body {
   margin: 0;
@@ -120,7 +115,9 @@ a:hover {
 
 .app {
   display: flex;
-  min-height: 100%;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .sidebar {
@@ -134,7 +131,8 @@ a:hover {
   gap: 16px;
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: 100dvh;
+  z-index: 40;
 }
 
 .brand {
@@ -207,6 +205,7 @@ a:hover {
 }
 
 .sidebar__account {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -225,11 +224,80 @@ a:hover {
   color: var(--ink-2);
 }
 
+.account__trigger {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.account__trigger:hover {
+  background: #f2f4f6;
+}
+
+.account__chevron {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+  transition: transform 140ms ease-out;
+}
+
+.account__chevron--open {
+  transform: rotate(180deg);
+}
+
+.account__panel {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 100%;
+  min-width: 208px;
+  z-index: 100;
+  padding: 12px;
+  display: grid;
+  gap: 6px;
+}
+
+.account__label {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.account__email {
+  font-size: 13px;
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.account__role {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.account__logout {
+  justify-self: start;
+  margin-top: 4px;
+}
+
 .main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .content {
@@ -718,7 +786,7 @@ textarea.input {
 
 /* 页面壳：短页面加载前后都至少占满视口，避免整页高度塌缩（移动端随内容） */
 .page-shell {
-  min-height: calc(100vh - 68px);
+  min-height: calc(100dvh - 68px);
 }
 
 /* 骨架根：前 80ms 透明防闪，120ms 纯 opacity 淡入，不动布局 */
@@ -895,7 +963,9 @@ textarea.input {
 
 @media (max-width: 960px) {
   .app {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
   }
 
   .page-shell {
@@ -905,7 +975,9 @@ textarea.input {
   .sidebar {
     width: 100%;
     height: auto;
-    position: static;
+    flex: 0 0 auto;
+    position: relative;
+    z-index: 40;
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
@@ -913,6 +985,13 @@ textarea.input {
     padding: 10px 16px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
+  }
+
+  .main {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+    overflow-y: auto;
   }
 
   .brand {
@@ -1697,7 +1776,7 @@ textarea.input {
   max-height: min(420px, calc(100vh - 96px));
   overflow-y: auto;
   padding: 12px;
-  z-index: 20;
+  z-index: 100;
   box-shadow: 0 12px 32px rgb(16 24 40 / 12%);
 }
 
@@ -2071,6 +2150,18 @@ textarea.input {
     right: 12px;
     width: auto;
     max-height: calc(100vh - 88px);
+  }
+
+  .account__panel {
+    position: fixed;
+    top: 64px;
+    bottom: auto;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    min-width: 0;
+    max-height: calc(100vh - 88px);
+    overflow-y: auto;
   }
 }
 

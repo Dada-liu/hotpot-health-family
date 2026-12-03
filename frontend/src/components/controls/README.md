@@ -15,7 +15,7 @@
 
 ## 共用约定
 
-- `popover.ts`：弹层定位与关闭。面板 `position: fixed` 按触发点定位，不被 `.dialog__body` 的 overflow 裁剪；外点、Esc、滚动、缩放时关闭；Esc 只关弹层不关对话框。
+- `popover.ts`：弹层定位与关闭。面板 `position: fixed` 按触发点定位，不被 `.dialog__body` 的 overflow 裁剪；外点、Esc、窗口缩放时关闭；页面/弹窗主体滚动时关闭，但面板自身滚动（事件 target 在组件 root 内）不关闭；Esc 只关弹层不关对话框。
 - 所有控件支持 `v-model`，触发元素可通过 `id` 与外部 `<label for>` 关联。
 - 视觉只引用 `styles.css` 的设计 token，不写死色值。
 - 允许组件内部保留隐藏的原生 input（复选、文件）承担可访问性；用户可见部分必须是自定义外观。

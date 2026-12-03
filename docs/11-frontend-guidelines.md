@@ -74,9 +74,10 @@
 └────────────┴──────────────────────────────────────────┘
 ```
 
-- 没有横贯主区的顶栏：内容直接从页头开始。通知铃铛、当前账号邮箱、退出按钮固定在侧栏底部（`.sidebar__account`），铃铛面板向上弹出；`<=960px` 侧栏变横向时账号区排到右端，铃铛面板改 fixed 定位居中于视口；`<=640px` 账号区排第二行，邮箱保留并以省略号截断，面板按侧栏实测底部动态定位。
-- 滚动条稳定策略：`html` 常驻 `overflow-y: scroll` 并加 `scrollbar-gutter: stable`，切页时 `clientWidth` 不变、内容不横跳；路由 `scrollBehavior` 普通导航回顶部、前进/后退恢复 savedPosition（异步页面等内容长够再恢复，后台标签页用 setTimeout 不用 rAF）；`.page-head__desc` 统一预留两行高度，页头不上下跳。禁止用 `overflow-x: hidden` 或过渡动画掩盖抖动。
-- 侧栏固定 232px，不参与滚动；内容区独立滚动。
+- 没有横贯主区的顶栏：内容直接从页头开始。通知铃铛、账号触发器固定在侧栏底部（`.sidebar__account`）：铃铛面板向上弹出；账号名可点击弹出账号面板（完整邮箱 + 角色 + 退出登录，外点/Esc/路由切换关闭）。层级：`.sidebar` z 40、`.bell__panel`/`.account__panel` z 100、`.settings__savebar` z 10、`.settings__toast` z 20，设置页滚到底时两个面板都盖住 sticky 保存条。`<=960px` 侧栏变横向时账号区排到右端，面板改 fixed 定位；`<=640px` 账号区排第二行，邮箱保留并以省略号截断，面板按侧栏实测底部动态定位。
+- body 不滚动：`.app` 固定 `100dvh` + `overflow: hidden`，唯一滚动容器是 `.main`（`height: 100dvh; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable`）；`<=960px`.app 改 flex column，侧栏 `flex: 0 0 auto`、`.main` 占满剩余高度。登录页不走 `.app`，内容超高时由 body 自身滚动。
+- 路由滚动在 `.main` 内完成（App.vue 用 Map 记录每个 fullPath 的 scrollTop）：普通导航回顶部，前进/后退恢复离开前位置（异步骨架页等内容长够再恢复）；`.page-head__desc` 统一预留两行高度，页头不上下跳。禁止用 `overflow-x: hidden` 或过渡动画掩盖抖动。
+- 侧栏固定 232px，不参与滚动；主内容区独立滚动。
 - 内容区最大 1200px：宽屏下多列网格与列表充分利用宽度，单栏长文（问答答案）仍限 720px。
 - 断点：`< 960px` 侧栏收起为顶部横排；`< 640px` 页头主操作变成整行按钮，卡片单列。
 
@@ -164,7 +165,7 @@ M0 用"CSS 类 + token"，不引入 UI 框架。同一个模式出现三次以�
 | `AppCheckbox` | `type="checkbox"` | 20px 方形，选中品牌色 + 勾；隐藏原生 input 保留焦点环 |
 | `AppFilePicker` | `type="file"` | 拖放区 + 按钮；显示文件名/大小、可清除；类型与大小前端即时报错 |
 
-弹层（下拉、日历、建议）统一走 `popover.ts`：`position: fixed` 按触发点定位，不被 `.dialog__body` 的 overflow 裁剪；点击外部、Esc、滚动、窗口缩放时关闭；弹层内 Esc 只关弹层，不关外层对话框。所有弹层在 375px 宽度不溢出视口。
+弹层（下拉、日历、建议）统一走 `popover.ts`：`position: fixed` 按触发点定位，不被 `.dialog__body` 的 overflow 裁剪；点击外部、Esc、窗口缩放时关闭；**页面/弹窗主体滚动时关闭，但弹层自身滚动不关闭**（hook 按 `event.target` 是否在组件 root 内过滤）；弹层内 Esc 只关弹层，不关外层对话框。所有弹层在 375px 宽度不溢出视口。
 
 ### 5.2 加载骨架（components/skeletons/）
 

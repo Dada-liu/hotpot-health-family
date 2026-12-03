@@ -53,15 +53,22 @@ export function usePopover(root: Ref<HTMLElement | null>, options?: { minWidth?:
     root.value?.querySelector<HTMLElement>("[data-popover-trigger]")?.focus();
   }
 
-  function onScrollOrResize() {
+  function onScroll(event: Event) {
+    // 面板自身的 overflow 滚动（target 在 root 内）不关闭；页面/弹窗主体滚动才关闭
+    const target = event.target as Node | null;
+    if (root.value && target && root.value.contains(target)) return;
+    hide();
+  }
+
+  function onResize() {
     hide();
   }
 
   function detach() {
     document.removeEventListener("pointerdown", onPointerDown, true);
     document.removeEventListener("keydown", onKeydown, true);
-    window.removeEventListener("scroll", onScrollOrResize, true);
-    window.removeEventListener("resize", onScrollOrResize);
+    window.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("resize", onResize);
   }
 
   watch(open, (value) => {
@@ -69,8 +76,8 @@ export function usePopover(root: Ref<HTMLElement | null>, options?: { minWidth?:
     if (!value) return;
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeydown, true);
-    window.addEventListener("scroll", onScrollOrResize, true);
-    window.addEventListener("resize", onScrollOrResize);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
     void nextTick(update);
   });
 

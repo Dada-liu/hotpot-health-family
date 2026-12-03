@@ -642,6 +642,7 @@ onBeforeUnmount(() => {
 .settings__savebar {
   position: sticky;
   bottom: 16px;
+  z-index: 10;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -664,6 +665,6 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-pop);
   font-size: 14px;
-  z-index: 30;
+  z-index: 20;
 }
 </style>

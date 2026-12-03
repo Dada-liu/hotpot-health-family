@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { listNotifications, markNotificationRead } from "@/api/reminders";
 import type { NotificationItem } from "@/api/types";
@@ -15,6 +15,16 @@ const isPublic = computed(() => Boolean(route.meta.public));
 const unread = ref(0);
 const recent = ref<NotificationItem[]>([]);
 const bellOpen = ref(false);
+const accountOpen = ref(false);
+
+const ROLE_LABEL: Record<string, string> = {
+  owner: "家庭维护者",
+  member: "家庭成员",
+  viewer: "只读协作者",
+};
+const roleLabel = computed(() =>
+  session.user ? (ROLE_LABEL[session.user.role] ?? session.user.role) : "",
+);
 
 async function loadFeed() {
   if (!session.isAuthed) {
@@ -60,43 +70,94 @@ watch(
 
 watch(
   () => route.fullPath,
-  () => {
+  (to, from) => {
     bellOpen.value = false;
+    accountOpen.value = false;
     void loadFeed();
+    // 记录离开页的 .main 滚动位置
+    if (mainEl.value && from && from !== to) {
+      scrollPositions.set(from, mainEl.value.scrollTop);
+    }
+    // 延迟一个宏任务再读 popstate 标记：watcher 可能先于 popstate 监听器执行，
+    // 不依赖监听器注册顺序；500ms 内视为浏览器前进/后退
+    setTimeout(() => {
+      const isPop = Date.now() - popstateAt < 500;
+      const target = isPop ? (scrollPositions.get(to) ?? 0) : 0;
+      void nextTick(() => applyMainScroll(target));
+    }, 0);
   },
 );
 
 function onDocumentClick(event: MouseEvent) {
-  if (!bellOpen.value) return;
   const target = event.target as HTMLElement | null;
-  if (!target?.closest(".bell")) bellOpen.value = false;
+  if (bellOpen.value && !target?.closest(".bell")) bellOpen.value = false;
+  if (accountOpen.value && !target?.closest(".sidebar__account")) accountOpen.value = false;
+}
+
+function onDocumentKeydown(event: KeyboardEvent) {
+  if (event.key !== "Escape") return;
+  bellOpen.value = false;
+  accountOpen.value = false;
 }
 
 // 窄屏两行侧栏高度不固定，打开面板时按侧栏实测底部定位
 const bellPanelStyle = ref<Record<string, string>>({});
+const accountPanelStyle = ref<Record<string, string>>({});
+
+function narrowPanelStyle(): Record<string, string> {
+  if (window.innerWidth > 640) return {};
+  const bottom = document.querySelector(".sidebar")?.getBoundingClientRect().bottom ?? 64;
+  const top = Math.round(bottom + 8);
+  return { top: `${top}px`, maxHeight: `calc(100vh - ${top + 16}px)` };
+}
 
 function toggleBell() {
   bellOpen.value = !bellOpen.value;
-  if (bellOpen.value && window.innerWidth <= 640) {
-    const bottom = document.querySelector(".sidebar")?.getBoundingClientRect().bottom ?? 64;
-    const top = Math.round(bottom + 8);
-    bellPanelStyle.value = {
-      top: `${top}px`,
-      maxHeight: `calc(100vh - ${top + 16}px)`,
-    };
-  } else {
-    bellPanelStyle.value = {};
-  }
+  accountOpen.value = false;
+  bellPanelStyle.value = bellOpen.value ? narrowPanelStyle() : {};
+}
+
+function toggleAccount() {
+  accountOpen.value = !accountOpen.value;
+  bellOpen.value = false;
+  accountPanelStyle.value = accountOpen.value ? narrowPanelStyle() : {};
+}
+
+// 主内容区滚动：路由切换回顶部，前进/后退恢复历史位置（等异步内容长够再恢复）
+const mainEl = ref<HTMLElement | null>(null);
+const scrollPositions = new Map<string, number>();
+let popstateAt = 0;
+
+function onPopState() {
+  popstateAt = Date.now();
+}
+
+function applyMainScroll(top: number) {
+  const started = Date.now();
+  const tryApply = () => {
+    const el = mainEl.value;
+    if (!el) return;
+    if (el.scrollHeight - el.clientHeight >= top || Date.now() - started > 1500) {
+      el.scrollTop = top;
+    } else {
+      setTimeout(tryApply, 50);
+    }
+  };
+  tryApply();
 }
 
 onMounted(() => {
   document.addEventListener("click", onDocumentClick);
+  document.addEventListener("keydown", onDocumentKeydown);
+  window.addEventListener("popstate", onPopState);
   window.addEventListener("fhk:reminders-changed", loadFeed);
 });
 
 onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer);
   document.removeEventListener("click", onDocumentClick);
+  document.removeEventListener("keydown", onDocumentKeydown);
+  window.removeEventListener("popstate", onPopState);
   window.removeEventListener("fhk:reminders-changed", loadFeed);
 });
 
@@ -205,12 +266,37 @@ async function logout() {
             </RouterLink>
           </div>
         </div>
-        <span class="sidebar__email" :title="session.user?.email">{{ session.user?.email }}</span>
-        <button class="btn btn--ghost btn--sm" type="button" @click="logout">退出</button>
+        <button
+          class="account__trigger"
+          type="button"
+          :aria-expanded="accountOpen"
+          aria-haspopup="true"
+          @click="toggleAccount"
+        >
+          <span class="sidebar__email" :title="session.user?.email">{{ session.user?.email }}</span>
+          <svg
+            class="account__chevron"
+            :class="{ 'account__chevron--open': accountOpen }"
+            viewBox="0 0 12 8"
+            width="12"
+            height="8"
+            aria-hidden="true"
+          >
+            <path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <div v-if="accountOpen" class="account__panel card" :style="accountPanelStyle">
+          <p class="account__label">当前账号</p>
+          <p class="account__email">{{ session.user?.email }}</p>
+          <p class="account__role">{{ roleLabel }}</p>
+          <button class="btn btn--quiet-danger btn--sm account__logout" type="button" @click="logout">
+            退出登录
+          </button>
+        </div>
       </div>
     </aside>
 
-    <div class="main">
+    <div class="main" ref="mainEl">
       <main class="content">
         <RouterView />
       </main>
