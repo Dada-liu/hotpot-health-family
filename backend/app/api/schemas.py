@@ -95,6 +95,13 @@ class MemberPatch(BaseModel):
     is_minor: bool | None = None
     note: str | None = Field(default=None, max_length=500)
 
+    @field_validator("birth_date")
+    @classmethod
+    def _not_future(cls, value: date | None) -> date | None:
+        if value and value > date.today():
+            raise ValueError("出生日期不能晚于今天")
+        return value
+
     @model_validator(mode="after")
     def _at_least_one(self) -> MemberPatch:
         if not self.model_fields_set:

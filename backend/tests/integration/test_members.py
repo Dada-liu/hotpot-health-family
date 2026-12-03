@@ -121,3 +121,10 @@ def test_patch_minor_requires_birth_date(owner_client: TestClient) -> None:
     assert ok.status_code == 200, ok.text
     assert ok.json()["is_minor"] is True
     assert ok.json()["birth_date"] == "2018-05-01"
+
+
+def test_patch_birth_date_not_future(owner_client: TestClient) -> None:
+    member_id = _create(owner_client).json()["id"]
+    response = owner_client.patch(f"/api/members/{member_id}", json={"birth_date": "2999-01-01"})
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_argument"
