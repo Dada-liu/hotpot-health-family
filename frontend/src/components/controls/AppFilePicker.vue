@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { sizeText } from "@/utils/documents";
 
 const props = withDefaults(
@@ -18,6 +18,12 @@ const model = defineModel<File | null>({ default: null });
 const inputEl = ref<HTMLInputElement | null>(null);
 const dragOver = ref(false);
 const error = ref("");
+
+const kindLabel = computed(() => {
+  if (!model.value) return "";
+  const ext = model.value.name.split(".").pop()?.trim().toUpperCase() ?? "";
+  return ext && ext !== model.value.name.toUpperCase() ? ext : "文件";
+});
 
 function accepts(file: File): boolean {
   const tokens = props.accept
@@ -120,6 +126,7 @@ function clear() {
         <path d="M9.5 1.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
       </svg>
       <span class="app-file__name">{{ model.name }}</span>
+      <span class="app-file__kind">{{ kindLabel }}</span>
       <span class="app-file__size">{{ sizeText(model.size) }}</span>
       <button
         type="button"
@@ -204,5 +211,15 @@ function clear() {
   font-size: 13px;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
+}
+
+.app-file__kind {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: #eef0f3;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.4;
 }
 </style>

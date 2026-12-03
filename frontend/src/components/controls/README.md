@@ -28,6 +28,6 @@
 <AppDateField v-model="form.start" with-time id="reminder-start" />
 <AppNumberField v-model="form.interval" :min="1" :max="12" id="reminder-interval" />
 <AppCheckbox v-model="form.is_minor">未满 14 周岁</AppCheckbox>
-<AppFilePicker v-model="file" accept="application/pdf,.pdf" :max-size="25 * 1024 * 1024" />
+<AppFilePicker v-model="file" accept=".pdf,.jpg,.png,application/pdf,image/jpeg,image/png" :max-size="25 * 1024 * 1024" />
 <AppCombobox v-model="form.relation" :options="RELATIONS" id="member-relation" />
 ```

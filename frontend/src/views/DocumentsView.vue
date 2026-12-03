@@ -17,6 +17,9 @@ const router = useRouter();
 const route = useRoute();
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const UPLOAD_ACCEPT =
+  ".pdf,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,.heic,.heif," +
+  "application/pdf,image/jpeg,image/png,image/webp,image/bmp,image/tiff,image/heic,image/heif";
 
 const members = ref<Member[]>([]);
 const docs = ref<DocumentSummary[]>([]);
@@ -253,7 +256,7 @@ onMounted(boot);
     <AppDialog
       :open="uploadOpen"
       title="导入报告"
-      description="只支持 PDF，单份不超过 25MB。同一份文件重复上传不会建两条记录。"
+      description="支持 PDF 与常见图片格式，单份不超过 25MB。同一份文件重复上传不会建两条记录。"
       @close="uploadOpen = false"
     >
       <div v-if="uploadError" class="alert alert--error" role="alert">
@@ -271,13 +274,13 @@ onMounted(boot);
         <AppFilePicker
           id="upload-file"
           v-model="uploadFile"
-          accept="application/pdf,.pdf"
+          :accept="UPLOAD_ACCEPT"
           :max-size="MAX_UPLOAD_BYTES"
           :disabled="uploading"
-          type-error="只支持 PDF（.pdf）文件，请重新选择"
+          type-error="只支持 PDF 或 JPG、PNG、WebP、BMP、TIFF、HEIC 图片，请重新选择"
         />
         <p class="field__hint">
-          支持 PDF（.pdf），单份不超过 25MB；扫描件或拍照导出的 PDF 也可以导入。
+          支持 PDF、JPG、PNG、WebP、BMP、TIFF、HEIC；单份不超过 25MB；扫描件或拍照图片均可导入。
         </p>
         <p class="field__hint">文件只保存在这台电脑上，不会上传到外部服务。</p>
       </div>
