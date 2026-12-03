@@ -7,7 +7,7 @@
 | 组件 | 替代 | 说明 |
 | --- | --- | --- |
 | `AppSelect.vue` | `<select>` | button + listbox；↑↓/Enter/Esc/Home/End，点外部关闭，选中高亮 |
-| `AppDateField.vue` | `type="date"` / `type="datetime-local"` | 自绘日历；`withTime` 时带时/分步进；支持 min/max、清空、今天；日历内方向键移动、PageUp/PageDown 翻月 |
+| `AppDateField.vue` | `type="date"` / `type="datetime-local"` | 自绘日历；点击标题可切换年/月网格；`startView="month"` 先选年月；`withTime` 时带时/分步进；支持 min/max、清空、今天；日历内方向键移动、PageUp/PageDown 翻月 |
 | `AppNumberField.vue` | `type="number"` | 文本输入（inputmode=decimal）+ 减/加按钮；min/max/step 夹取；失焦或回车提交 |
 | `AppCheckbox.vue` | `type="checkbox"` | 20px 方形勾选框，选中为品牌色 + 勾；原生 input 隐藏但保留键盘与读屏语义 |
 | `AppFilePicker.vue` | `type="file"` | 拖放区 + 自定义按钮；显示文件名/大小、可清除；按 `accept` 与 `maxSize` 前端校验 |
@@ -24,7 +24,7 @@
 
 ```vue
 <AppSelect v-model="form.sex" :options="SEX_OPTIONS" id="member-sex" />
-<AppDateField v-model="form.birth_date" :max="today" id="member-birth" />
+<AppDateField v-model="form.birth_date" :max="today" start-view="month" id="member-birth" />
 <AppDateField v-model="form.start" with-time id="reminder-start" />
 <AppNumberField v-model="form.interval" :min="1" :max="12" id="reminder-interval" />
 <AppCheckbox v-model="form.is_minor">未满 14 周岁</AppCheckbox>

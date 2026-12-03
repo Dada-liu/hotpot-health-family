@@ -61,6 +61,12 @@ make dev
 cd frontend && npm install && npm run dev
 ```
 
+可选：补齐“本人、妻子、女儿、父亲、母亲”五位 demo 成员（幂等，不删除已有成员）：
+
+```bash
+make seed-demo
+```
+
 端口：web `5173`、api `8000`、postgres `55432`，全部绑定 `127.0.0.1`。
 
 ### 最小闭环

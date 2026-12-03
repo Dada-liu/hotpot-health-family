@@ -180,6 +180,7 @@ function submit() {
               id="member-birth"
               v-model="form.birth_date"
               :max="TODAY"
+              start-view="month"
               placeholder="选择出生日期"
               :invalid="Boolean(birthError)"
             />

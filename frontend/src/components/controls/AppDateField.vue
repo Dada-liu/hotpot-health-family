@@ -12,6 +12,7 @@ const props = withDefaults(
     disabled?: boolean;
     invalid?: boolean;
     id?: string;
+    startView?: "day" | "month";
   }>(),
   {
     withTime: false,
@@ -21,8 +22,11 @@ const props = withDefaults(
     disabled: false,
     invalid: false,
     id: undefined,
+    startView: "day",
   },
 );
+
+type CalendarView = "day" | "month" | "year";
 
 // 模型值：date 模式为 YYYY-MM-DD，withTime 为 YYYY-MM-DDTHH:mm（本地时间）
 const model = defineModel<string>({ default: "" });
@@ -52,10 +56,18 @@ function parseModel(value: string): { date: Date; hour: number; minute: number }
 const selected = computed(() => (model.value ? parseModel(model.value) : null));
 const todayKey = fmtDate(new Date());
 
-const viewYear = ref(new Date().getFullYear());
-const viewMonth = ref(new Date().getMonth());
-const focusDate = ref(new Date());
+const today = new Date();
+const viewYear = ref(today.getFullYear());
+const viewMonth = ref(today.getMonth());
+const viewMode = ref<CalendarView>(props.startView);
+const focusDate = ref(today);
 const focusKey = computed(() => fmtDate(focusDate.value));
+const yearStart = computed(() => Math.floor(viewYear.value / 12) * 12);
+const headerLabel = computed(() => {
+  if (viewMode.value === "year") return `${yearStart.value} – ${yearStart.value + 11} 年`;
+  if (viewMode.value === "month") return `${viewYear.value} 年`;
+  return `${viewYear.value} 年 ${viewMonth.value + 1} 月`;
+});
 
 const displayText = computed(() => {
   if (!selected.value) return "";
@@ -75,6 +87,31 @@ function isDisabledDay(key: string): boolean {
   if (props.min && key < props.min) return true;
   if (props.max && key > props.max) return true;
   return false;
+}
+
+function isDisabledMonth(year: number, month: number): boolean {
+  const key = `${year}-${pad(month + 1)}`;
+  if (props.min && key < props.min.slice(0, 7)) return true;
+  if (props.max && key > props.max.slice(0, 7)) return true;
+  return false;
+}
+
+function isDisabledYear(year: number): boolean {
+  if (props.min && year < Number(props.min.slice(0, 4))) return true;
+  if (props.max && year > Number(props.max.slice(0, 4))) return true;
+  return false;
+}
+
+function isSelectedMonth(year: number, month: number): boolean {
+  return Boolean(
+    selected.value &&
+      selected.value.date.getFullYear() === year &&
+      selected.value.date.getMonth() === month,
+  );
+}
+
+function isCurrentMonth(year: number, month: number): boolean {
+  return year === today.getFullYear() && month === today.getMonth();
 }
 
 const cells = computed<DayCell[]>(() => {
@@ -146,6 +183,62 @@ function shiftMonth(delta: number) {
   viewMonth.value = next.getMonth();
 }
 
+function shiftPeriod(delta: number) {
+  if (viewMode.value === "year") {
+    viewYear.value += delta * 12;
+    return;
+  }
+  if (viewMode.value === "month") {
+    viewYear.value += delta;
+    return;
+  }
+  shiftMonth(delta);
+}
+
+function focusCurrentView() {
+  void nextTick(() => {
+    const selector =
+      viewMode.value === "day"
+        ? `[data-date="${focusKey.value}"]`
+        : viewMode.value === "month"
+          ? `[data-month="${viewMonth.value + 1}"]`
+          : `[data-year="${viewYear.value}"]`;
+    root.value?.querySelector<HTMLElement>(selector)?.focus();
+  });
+}
+
+function openMonths() {
+  if (viewMode.value === "day") {
+    viewMode.value = "month";
+  } else if (viewMode.value === "month") {
+    viewMode.value = "year";
+  } else {
+    return;
+  }
+  focusCurrentView();
+}
+
+function pickMonth(month: number) {
+  if (isDisabledMonth(viewYear.value, month)) return;
+  viewMonth.value = month;
+  viewMode.value = "day";
+  const selectedDate = selected.value?.date;
+  focusDate.value =
+    selectedDate &&
+    selectedDate.getFullYear() === viewYear.value &&
+    selectedDate.getMonth() === month
+      ? selectedDate
+      : new Date(viewYear.value, month, 1);
+  focusCurrentView();
+}
+
+function pickYear(year: number) {
+  if (isDisabledYear(year)) return;
+  viewYear.value = year;
+  viewMode.value = "month";
+  focusCurrentView();
+}
+
 function focusDay(date: Date) {
   focusDate.value = date;
   if (date.getMonth() !== viewMonth.value || date.getFullYear() !== viewYear.value) {
@@ -187,10 +280,9 @@ function showPanel() {
   focusDate.value = base;
   viewYear.value = base.getFullYear();
   viewMonth.value = base.getMonth();
+  viewMode.value = props.startView;
   show();
-  void nextTick(() => {
-    root.value?.querySelector<HTMLElement>(`[data-date="${focusKey.value}"]`)?.focus();
-  });
+  focusCurrentView();
 }
 
 function onTriggerKeydown(event: KeyboardEvent) {
@@ -233,42 +325,108 @@ function onTriggerKeydown(event: KeyboardEvent) {
       </svg>
     </button>
 
-    <div v-if="open" class="app-date__panel" :style="panelStyle" role="dialog" aria-label="选择日期">
+    <div
+      v-if="open"
+      class="app-date__panel"
+      :style="panelStyle"
+      role="dialog"
+      :aria-label="viewMode === 'day' ? '选择日期' : viewMode === 'month' ? '选择月份' : '选择年份'"
+    >
       <div class="app-date__head">
-        <button type="button" class="app-date__nav" aria-label="上个月" @click="shiftMonth(-1)">
+        <button
+          type="button"
+          class="app-date__nav"
+          :aria-label="viewMode === 'year' ? '上十二年' : viewMode === 'month' ? '上一年' : '上个月'"
+          @click="shiftPeriod(-1)"
+        >
           ‹
         </button>
-        <p class="app-date__month" aria-live="polite">{{ viewYear }} 年 {{ viewMonth + 1 }} 月</p>
-        <button type="button" class="app-date__nav" aria-label="下个月" @click="shiftMonth(1)">
+        <button
+          type="button"
+          class="app-date__month"
+          :class="{ 'app-date__month--static': viewMode === 'year' }"
+          :aria-label="viewMode === 'day' ? '选择年份和月份' : '选择年份'"
+          :disabled="viewMode === 'year'"
+          @click="openMonths"
+        >
+          {{ headerLabel }}
+        </button>
+        <button
+          type="button"
+          class="app-date__nav"
+          :aria-label="viewMode === 'year' ? '下十二年' : viewMode === 'month' ? '下一年' : '下个月'"
+          @click="shiftPeriod(1)"
+        >
           ›
         </button>
       </div>
 
-      <div class="app-date__weekdays" aria-hidden="true">
-        <span v-for="day in WEEKDAYS" :key="day">{{ day }}</span>
+      <template v-if="viewMode === 'day'">
+        <div class="app-date__weekdays" aria-hidden="true">
+          <span v-for="day in WEEKDAYS" :key="day">{{ day }}</span>
+        </div>
+
+        <div class="app-date__grid">
+          <button
+            v-for="cell in cells"
+            :key="cell.key"
+            type="button"
+            class="app-date__day"
+            :class="{
+              'app-date__day--outside': !cell.inMonth,
+              'app-date__day--selected': selected && fmtDate(selected.date) === cell.key,
+              'app-date__day--today': cell.key === todayKey,
+              'app-date__day--disabled': cell.disabled,
+            }"
+            :data-date="cell.key"
+            :tabindex="cell.key === focusKey ? 0 : -1"
+            :aria-disabled="cell.disabled"
+            :aria-label="cell.key"
+            @click="pick(cell)"
+            @focus="focusDate = cell.date"
+            @keydown="onDayKeydown($event, cell)"
+          >
+            {{ cell.date.getDate() }}
+          </button>
+        </div>
+      </template>
+
+      <div v-else-if="viewMode === 'month'" class="app-date__months">
+        <button
+          v-for="month in 12"
+          :key="month"
+          type="button"
+          class="app-date__cell"
+          :class="{
+            'app-date__cell--selected': isSelectedMonth(viewYear, month - 1),
+            'app-date__cell--today': isCurrentMonth(viewYear, month - 1),
+          }"
+          :data-month="month"
+          :disabled="isDisabledMonth(viewYear, month - 1)"
+          :aria-label="`${viewYear} 年 ${month} 月`"
+          @click="pickMonth(month - 1)"
+        >
+          {{ month }} 月
+        </button>
       </div>
 
-      <div class="app-date__grid">
+      <div v-else class="app-date__years">
         <button
-          v-for="cell in cells"
-          :key="cell.key"
+          v-for="year in 12"
+          :key="yearStart + year - 1"
           type="button"
-          class="app-date__day"
+          class="app-date__cell"
           :class="{
-            'app-date__day--outside': !cell.inMonth,
-            'app-date__day--selected': selected && fmtDate(selected.date) === cell.key,
-            'app-date__day--today': cell.key === todayKey,
-            'app-date__day--disabled': cell.disabled,
+            'app-date__cell--selected':
+              selected && selected.date.getFullYear() === yearStart + year - 1,
+            'app-date__cell--today': today.getFullYear() === yearStart + year - 1,
           }"
-          :data-date="cell.key"
-          :tabindex="cell.key === focusKey ? 0 : -1"
-          :aria-disabled="cell.disabled"
-          :aria-label="cell.key"
-          @click="pick(cell)"
-          @focus="focusDate = cell.date"
-          @keydown="onDayKeydown($event, cell)"
+          :data-year="yearStart + year - 1"
+          :disabled="isDisabledYear(yearStart + year - 1)"
+          :aria-label="`${yearStart + year - 1} 年`"
+          @click="pickYear(yearStart + year - 1)"
         >
-          {{ cell.date.getDate() }}
+          {{ yearStart + year - 1 }}
         </button>
       </div>
 
@@ -349,10 +507,25 @@ function onTriggerKeydown(event: KeyboardEvent) {
 }
 
 .app-date__month {
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
   font-size: 14px;
   font-weight: 600;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.app-date__month:hover {
+  background: #f2f4f6;
+}
+
+.app-date__month--static,
+.app-date__month--static:hover {
+  background: transparent;
+  cursor: default;
 }
 
 .app-date__nav {
@@ -385,6 +558,52 @@ function onTriggerKeydown(event: KeyboardEvent) {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 2px;
+}
+
+.app-date__months,
+.app-date__years {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px 0 2px;
+}
+
+.app-date__cell {
+  min-height: 38px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.app-date__cell:hover {
+  background: #f2f4f6;
+}
+
+.app-date__cell--today {
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+
+.app-date__cell--selected {
+  background: var(--brand);
+  color: #fff;
+}
+
+.app-date__cell--selected:hover {
+  background: var(--brand-hover);
+}
+
+.app-date__cell:disabled {
+  color: var(--ink-3);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.app-date__cell:disabled:hover {
+  background: transparent;
 }
 
 .app-date__day {

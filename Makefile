@@ -1,4 +1,4 @@
-.PHONY: help venv env dev test lint typecheck fmt migrate revision db-up db-down up down logs eval-fast seed-dict backup clean
+.PHONY: help venv env dev test lint typecheck fmt migrate revision db-up db-down up down logs eval-fast seed-dict seed-demo backup clean
 
 PY := $(CURDIR)/.venv/bin/python
 PIP := $(CURDIR)/.venv/bin/pip
@@ -16,6 +16,7 @@ help:
 	@echo "make lint/typecheck/fmt"
 	@echo "make up/down     起停全栈（api + web + db）"
 	@echo "make eval-fast   50 条评测的快速子集（M1 起可用）"
+	@echo "make seed-demo   给当前家庭补齐五口之家的 demo 成员"
 
 venv:
 	$(PYTHON) -m venv .venv
@@ -75,6 +76,9 @@ eval-fast:
 
 seed-dict:
 	@echo "M1 起启用：载入指标词典与 pg_jieba 配置。"
+
+seed-demo:
+	$(PY) scripts/seed_demo.py
 
 backup:
 	./scripts/backup.sh

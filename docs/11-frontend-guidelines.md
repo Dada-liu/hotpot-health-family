@@ -160,7 +160,7 @@ M0 用"CSS 类 + token"，不引入 UI 框架。同一个模式出现三次以�
 | --- | --- | --- |
 | `AppSelect` | `<select>` | button + listbox；↑↓ 移动、Enter 选中、Esc 关闭、Home/End 跳首尾；选中项品牌色 + 勾 |
 | `AppCombobox` | `<datalist>` | 输入即过滤建议，可自由输入；↑↓/Enter 选择 |
-| `AppDateField` | `type="date"` / `datetime-local` | 自绘日历，方向键移动、PageUp/PageDown 翻月；`withTime` 加时分步进；支持 min/max、清空、今天 |
+| `AppDateField` | `type="date"` / `datetime-local` | 自绘日历，方向键移动、PageUp/PageDown 翻月；点击标题切换年/月网格，出生日期用 `start-view="month"` 先选年月；`withTime` 加时分步进；支持 min/max、清空、今天 |
 | `AppNumberField` | `type="number"` | 减/加按钮 + 文本输入；min/max/step 夹取，失焦或 Enter 提交 |
 | `AppCheckbox` | `type="checkbox"` | 20px 方形，选中品牌色 + 勾；隐藏原生 input 保留焦点环 |
 | `AppFilePicker` | `type="file"` | 拖放区 + 按钮；显示文件名/大小、可清除；类型与大小前端即时报错 |
