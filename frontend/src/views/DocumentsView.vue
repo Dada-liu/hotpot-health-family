@@ -16,6 +16,8 @@ const session = useSessionStore();
 const router = useRouter();
 const route = useRoute();
 
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
 const members = ref<Member[]>([]);
 const docs = ref<DocumentSummary[]>([]);
 const loading = ref(true);
@@ -270,9 +272,13 @@ onMounted(boot);
           id="upload-file"
           v-model="uploadFile"
           accept="application/pdf,.pdf"
+          :max-size="MAX_UPLOAD_BYTES"
           :disabled="uploading"
           type-error="只支持 PDF（.pdf）文件，请重新选择"
         />
+        <p class="field__hint">
+          支持 PDF（.pdf），单份不超过 25MB；扫描件或拍照导出的 PDF 也可以导入。
+        </p>
         <p class="field__hint">文件只保存在这台电脑上，不会上传到外部服务。</p>
       </div>
 
