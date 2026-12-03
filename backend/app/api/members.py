@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import can_access_member, current_user, get_accessible_member, require_owner
 from app.api.schemas import MemberIn, MemberOut, MemberOverviewOut, MemberPatch
+from app.core.audit import record
 from app.core.db import get_session
 from app.core.errors import AppError
 from app.core.ids import new_id
@@ -35,6 +36,7 @@ def list_members(
 @router.post("", response_model=MemberOut, status_code=201)
 def create_member(
     payload: MemberIn,
+    request: Request,
     db: Session = Depends(get_session),
     user: AppUser = Depends(require_owner),
 ) -> MemberOut:
@@ -51,6 +53,16 @@ def create_member(
         note=payload.note,
     )
     db.add(member)
+    record(
+        db,
+        action="member.create",
+        household_id=user.household_id,
+        actor_id=user.id,
+        target_type="member",
+        target_id=member.id,
+        detail={"relation": member.relation, "is_minor": member.is_minor},
+        request=request,
+    )
     db.commit()
     return MemberOut.model_validate(member)
 
@@ -87,6 +99,7 @@ def update_member(
 def delete_member(
     member_id: str,
     confirm_name: str,
+    request: Request,
     db: Session = Depends(get_session),
     user: AppUser = Depends(require_owner),
 ) -> Response:
@@ -95,6 +108,16 @@ def delete_member(
         raise AppError("not_found", "成员不存在", status_code=404)
     if confirm_name.strip() != member.name:
         raise AppError("confirmation_mismatch", "请输入成员姓名以确认删除", status_code=400)
+    record(
+        db,
+        action="member.delete",
+        household_id=user.household_id,
+        actor_id=user.id,
+        target_type="member",
+        target_id=member.id,
+        detail={"cascade": ["documents", "reminders", "app_user"]},
+        request=request,
+    )
     purge_member(db, member)
     db.commit()
     return Response(status_code=204)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_owner
@@ -20,11 +20,12 @@ from app.api.schemas import (
     SettingsTestIn,
     SettingsTestOut,
 )
+from app.core.audit import record
 from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.errors import AppError
 from app.settings import reindex
-from app.settings.schema import external_url_fields
+from app.settings.schema import SECTIONS, external_url_fields
 from app.settings.service import (
     EffectiveConfig,
     default_config,
@@ -66,10 +67,29 @@ def get_models(
 @router.put("/models", response_model=SettingsOut)
 def put_models(
     payload: SettingsPutIn,
+    request: Request,
     db: Session = Depends(get_session),
     user: AppUser = Depends(require_owner),
 ) -> SettingsOut:
+    old = load_config(db, user.household_id).values
     cfg = save_config(db, user.household_id, payload.config, payload.revision, user.id)
+    changed = [
+        section
+        for section in SECTIONS
+        if getattr(old, section) != getattr(cfg.values, section)
+    ]
+    if changed:
+        record(
+            db,
+            action="settings.model.update",
+            household_id=user.household_id,
+            actor_id=user.id,
+            target_type="app_setting",
+            target_id=user.household_id,
+            detail={"revision": cfg.revision, "sections": changed},
+            request=request,
+        )
+        db.commit()
     return _snapshot(db, user, cfg)
 
 

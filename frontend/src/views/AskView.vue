@@ -308,6 +308,9 @@ onMounted(loadMembers);
               <span class="evidence-item__title">
                 [{{ item.handle.replace("S", "") }}] {{ item.title }}
                 <template v-if="item.page_no"> · 第 {{ item.page_no }} 页</template>
+                <span v-if="item.unconfirmed" class="badge badge--warn evidence-item__badge">
+                  自动识别，未确认
+                </span>
               </span>
               <span class="evidence-item__snippet">{{ item.snippet }}</span>
             </button>

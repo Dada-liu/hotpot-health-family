@@ -32,6 +32,41 @@ def test_missing_reference_is_unknown() -> None:
     assert _flag(5.0, 3.0, 7.0, "肌酐 5") == "normal"
 
 
+def test_missing_reference_does_not_fall_back_to_dictionary() -> None:
+    """产品红线：原文没印参考区间，不能用词典默认值回填并判偏高/正常。"""
+    item = _analyte("cr", "肌酐", 57.0, 97.0)
+    row = parse_line("肌酐 112 μmol/L", _dict(item), 1, None)
+    assert row is not None
+    assert row.value_num == 112.0
+    assert row.ref_low is None
+    assert row.ref_high is None
+    assert row.flag == "unknown"
+    assert row.unit == "μmol/L"
+
+
+def test_source_arrow_without_range_is_still_unknown() -> None:
+    item = _analyte("cr", "肌酐", 57.0, 97.0)
+    row = parse_line("肌酐 112 μmol/L ↑", _dict(item), 1, None)
+    assert row is not None
+    assert row.flag == "unknown"
+    assert row.ref_low is None
+
+
+def test_missing_unit_is_not_invented() -> None:
+    item = _analyte("cr", "肌酐", 57.0, 97.0)
+    row = parse_line("肌酐 112 57-97", _dict(item), 1, None)
+    assert row is not None
+    assert row.unit is None
+    assert row.flag == "high"
+
+
+def test_micro_sign_unit_is_normalized() -> None:
+    item = _analyte("cr", "肌酐", 57.0, 97.0)
+    row = parse_line("肌酐 112 \u00b5mol/L 57-97", _dict(item), 1, None)
+    assert row is not None
+    assert row.unit == "μmol/L"
+
+
 def test_value_after_analyte_name_ignores_digits_in_name() -> None:
     item = _analyte("b12", "维生素B12", 200.0, 900.0)
     row = parse_line("维生素B12 500 200-900 pg/mL", _dict(item), 1, None)

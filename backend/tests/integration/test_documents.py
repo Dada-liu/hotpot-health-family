@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.store.models import Document, LabResult
-from tests.conftest import requires_db
+from tests.conftest import make_lab_pdf, requires_db
 
 pytestmark = requires_db
 
@@ -52,6 +52,27 @@ def test_upload_parses_lab_rows(
     # mmol/L 里的 L 不能被当成「偏低」标记
     glucose = next(item for item in detail["results"] if item["analyte_name"] == "空腹血糖")
     assert glucose["flag"] == "normal"
+
+
+def test_upload_without_reference_range_is_unknown(
+    owner_client: TestClient, owner_member: str
+) -> None:
+    """原文没印参考区间时不得用词典默认值回填，flag 必须是 unknown。"""
+    pdf = make_lab_pdf(
+        lines=[
+            "项目                结果        单位",
+            "肌酐                112         μmol/L",
+        ]
+    )
+    payload = _upload(owner_client, owner_member, pdf)
+    detail = owner_client.get(f"/api/documents/{payload['document_id']}").json()
+    creatinine = next(item for item in detail["results"] if item["analyte_name"] == "肌酐")
+
+    assert creatinine["value_num"] == 112.0
+    assert creatinine["ref_low"] is None
+    assert creatinine["ref_high"] is None
+    assert creatinine["flag"] == "unknown"
+    assert creatinine["unit"] == "μmol/L"
 
 
 def test_duplicate_upload_returns_existing(
@@ -121,6 +142,13 @@ def test_patch_result_and_confirm(owner_client: TestClient, uploaded_doc: dict) 
     body = patched.json()
     assert body["value_num"] == 5.0
     assert body["flag"] == "normal"
+
+    cleared = owner_client.patch(
+        f"/api/documents/{document_id}/results/{target['id']}",
+        json={"ref_low": None, "ref_high": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["flag"] == "unknown"
 
     confirmed = owner_client.post(f"/api/documents/{document_id}/confirm")
     assert confirmed.status_code == 200

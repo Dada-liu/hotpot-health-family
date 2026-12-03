@@ -238,6 +238,7 @@ class CitationOut(BaseModel):
     bbox: list[float] | None
     title: str
     snippet: str
+    unconfirmed: bool = False
 
 
 class AskOut(BaseModel):

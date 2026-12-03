@@ -81,7 +81,12 @@ def _clean_tables():
     reset_engine()
     session = get_session_factory()()
     try:
-        session.execute(text("TRUNCATE TABLE app_user, member, household RESTART IDENTITY CASCADE"))
+        session.execute(
+            text(
+                "TRUNCATE TABLE app_user, member, household, audit_log "
+                "RESTART IDENTITY CASCADE"
+            )
+        )
         session.commit()
     finally:
         session.close()
@@ -172,9 +177,9 @@ def make_lab_pdf(
         "姓名：王建国    性别：男    年龄：69",
         "检验日期：2026-03-15    科室：检验科",
         "项目                结果        参考范围        单位",
-        "肌酐                112         57-97           μmol/L   ↑",
-        "总胆固醇            6.8         3.1-5.2         mmol/L   ↑",
-        "空腹血糖            5.4         3.9-6.1         mmol/L",
+        "肌酐                112         57-97      μmol/L   ↑",
+        "总胆固醇            6.8         3.1-5.2    mmol/L   ↑",
+        "空腹血糖            5.4         3.9-6.1    mmol/L",
         "建议：低盐低脂饮食，三个月后复查。",
     ]
     doc = pymupdf.open()

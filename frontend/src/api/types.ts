@@ -121,6 +121,7 @@ export interface Citation {
   bbox: number[] | null;
   title: string;
   snippet: string;
+  unconfirmed: boolean;
 }
 
 export interface AskAnswer {

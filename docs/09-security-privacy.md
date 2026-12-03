@@ -116,11 +116,13 @@
 | 动作                                                        | 何时                                                      |
 | --------------------------------------------------------- | ------------------------------------------------------- |
 | `auth.login` / `auth.failed`                              | 每次登录，连续 5 次失败锁定 10 分钟                                   |
+| `auth.bootstrap`                                          | 首次初始化家庭与 owner                                       |
 | `document.upload` / `document.delete` / `document.export` | 上传、删除、单文档导出                                             |
 | `review.confirm`                                          | 待确认字段被修改（记字段名，不记值）                                      |
 | `member.create` / `member.delete`                         | 成员变更                                                    |
 | `qa.ask`                                                  | 只记 `conversation_id, member_scope, intent, risk`，不记问题原文 |
 | `settings.model.enable` / `settings.external.disable`     | 外部调用开关变更                                                |
+| `settings.model.update`                                   | 保存模型/检索参数（只记 section 名，不记值）                              |
 | `archive.export`                                          | 整包导出                                                    |
 
 保留：审计 180 天；`qa_trace` 30 天；`ingest_run` 180 天；应用日志 90 天。到期由 `purge` job 清理，清理动作本身也记审计。

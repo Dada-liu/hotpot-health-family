@@ -466,6 +466,8 @@ CREATE TABLE audit_log (
 );
 ```
 
+M5 实装差异（迁移 `0006_audit_log`）：`household_id` 允许 NULL（未知邮箱的失败登录没有家庭归属），`ip` 用 `text(45)` 而不是 `inet`（测试客户端主机名不是合法 inet 字面量）；动作清单见 [09-security-privacy.md](09-security-privacy.md) 第 7 节。
+
 ### 2.7 家庭级设置（M4）
 
 ```sql
@@ -638,6 +640,7 @@ data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 与 4.1 的差异：
 
 - 没有 `/conversations` 列表、`/reviews`、`/reviews/batch-confirm`、`/members/{id}/costs`、`/settings`、`/export`、`/metrics`；本轮只现实装了的路径。
+- `citations[]` 增加 `unconfirmed`：来源文档尚未确认时为 `true`；此时 `note` 同时给出"其中部分内容来自尚未确认的自动识别，请对照原报告核对"。
 - `POST /occurrences/{id}/done|skip` 合成了一个 `/action`，顺延带 `minutes`（10–1440），避免四个几乎相同的端点。
 - 提醒的 sweep 不在请求外后台跑：`GET /notifications`、`GET/PATCH /reminders` 时先展开并认领到期项。没有 worker，也就没有"没人访问也准时投递"。
 

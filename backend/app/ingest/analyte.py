@@ -86,20 +86,29 @@ class ParsedLabRow:
 
 
 def _norm(text: str) -> str:
-    normalized = text.translate(_FULLWIDTH).replace("\u00a0", " ").strip()
+    # PDF 常把微符号 μ 抽成 U+00B5（micro sign）或 U+3395；统一成希腊字母 μ，
+    # 否则单位正则匹配不到，unit 会丢。
+    normalized = (
+        text.translate(_FULLWIDTH)
+        .replace("\u00b5", "μ")
+        .replace("\u3395", "μ")
+        .replace("\u00a0", " ")
+        .strip()
+    )
     # 千分位不是小数分隔符；先去掉数字之间的逗号，避免 1,234 被拆成 1 和 234。
     return re.sub(r"(?<=\d),(?=\d)", "", normalized)
 
 
 def _flag(value: float | None, low: float | None, high: float | None, raw: str) -> str:
+    # 产品红线：没有原文参考区间就不能判正常/偏高/偏低，即使原文带了 ↑/↓ 也只作为
+    # 原文提示留在 source_text，不据此派生 flag（docs/04 第 6.1 节）。
+    if low is None and high is None:
+        return "unknown"
     if _FLAG_HIGH_RE.search(raw):
         return "high"
     if _FLAG_LOW_RE.search(raw):
         return "low"
     if value is None:
-        return "unknown"
-    # 产品红线：没有参考区间就不能判正常，只能标未知。
-    if low is None and high is None:
         return "unknown"
     if high is not None and value > high:
         return "high"
@@ -146,8 +155,8 @@ def parse_line(
     unit_match = _UNIT_RE.search(raw)
     unit = unit_match.group().replace(" ", "") if unit_match else None
 
-    low = ref_low if ref_low is not None else analyte.ref_low
-    high = ref_high if ref_high is not None else analyte.ref_high
+    low = ref_low
+    high = ref_high
 
     if ref_low is not None:
         confidence = 0.8
@@ -161,7 +170,7 @@ def parse_line(
         analyte_name=analyte.name_cn,
         value_text=value_text,
         value_num=value,
-        unit=unit or analyte.default_unit,
+        unit=unit,
         ref_low=low,
         ref_high=high,
         flag=_flag(value, low, high, raw),

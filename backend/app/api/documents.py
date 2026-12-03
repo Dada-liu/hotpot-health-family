@@ -5,9 +5,9 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import can_access_member, current_user
@@ -19,6 +19,7 @@ from app.api.schemas import (
     LabResultPatch,
     PageOut,
 )
+from app.core.audit import record
 from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.errors import AppError
@@ -78,6 +79,7 @@ def list_documents(
 
 @router.post("", response_model=DocumentUploadOut)
 async def upload_document(
+    request: Request,
     response: Response,
     member_id: str = Form(...),
     file: UploadFile = File(...),
@@ -170,6 +172,22 @@ async def upload_document(
     db.commit()
 
     document = ingest_document(db, document, pdf_bytes)
+    record(
+        db,
+        action="document.upload",
+        household_id=user.household_id,
+        actor_id=user.id,
+        target_type="document",
+        target_id=document.id,
+        detail={
+            "member_id": member.id,
+            "status": document.status,
+            "file_size": document.file_size,
+            "page_count": document.page_count,
+        },
+        request=request,
+    )
+    db.commit()
     response.status_code = 201
     return DocumentUploadOut(
         document_id=document.id,
@@ -263,6 +281,7 @@ def patch_result(
     document_id: str,
     result_id: str,
     payload: LabResultPatch,
+    request: Request,
     db: Session = Depends(get_session),
     user: AppUser = Depends(current_user),
 ) -> LabResultOut:
@@ -278,13 +297,25 @@ def patch_result(
         setattr(result, key, value)
     if "value_text" in data:
         result.value_num = _to_number(str(data["value_text"]))
-    if result.value_num is not None and result.ref_low is not None and result.ref_high is not None:
-        if result.value_num > result.ref_high:
-            result.flag = "high"
-        elif result.value_num < result.ref_low:
-            result.flag = "low"
-        else:
-            result.flag = "normal"
+    if result.value_num is None or result.ref_low is None or result.ref_high is None:
+        # 区间或数值缺失时不能保留旧判定（产品红线，docs/04 第 6.1 节）。
+        result.flag = "unknown"
+    elif result.value_num > result.ref_high:
+        result.flag = "high"
+    elif result.value_num < result.ref_low:
+        result.flag = "low"
+    else:
+        result.flag = "normal"
+    record(
+        db,
+        action="review.confirm",
+        household_id=user.household_id,
+        actor_id=user.id,
+        target_type="lab_result",
+        target_id=result.id,
+        detail={"document_id": document_id, "fields": sorted(data.keys())},
+        request=request,
+    )
     db.commit()
     return LabResultOut.model_validate(result)
 
@@ -292,18 +323,34 @@ def patch_result(
 @router.post("/{document_id}/confirm", response_model=DocumentDetailOut)
 def confirm_document(
     document_id: str,
+    request: Request,
     db: Session = Depends(get_session),
     user: AppUser = Depends(current_user),
 ) -> DocumentDetailOut:
     if user.role == "viewer":
         raise AppError("forbidden_role", "只读协作者不能确认数据", status_code=403)
     document = _get_document(db, user, document_id)
+    pending = db.scalar(
+        select(func.count())
+        .select_from(LabResult)
+        .where(LabResult.document_id == document.id, LabResult.review_status == "pending")
+    )
     db.execute(
         update(LabResult)
         .where(LabResult.document_id == document.id, LabResult.review_status == "pending")
         .values(review_status="confirmed")
     )
     document.review_status = "confirmed"
+    record(
+        db,
+        action="review.confirm",
+        household_id=user.household_id,
+        actor_id=user.id,
+        target_type="document",
+        target_id=document.id,
+        detail={"confirmed_pending": pending or 0},
+        request=request,
+    )
     db.commit()
     return get_document(document_id, db, user)
 
@@ -311,12 +358,23 @@ def confirm_document(
 @router.delete("/{document_id}", status_code=204)
 def delete_document(
     document_id: str,
+    request: Request,
     db: Session = Depends(get_session),
     user: AppUser = Depends(current_user),
 ) -> Response:
     if user.role == "viewer":
         raise AppError("forbidden_role", "只读协作者不能删除文档", status_code=403)
     document = _get_document(db, user, document_id)
+    record(
+        db,
+        action="document.delete",
+        household_id=user.household_id,
+        actor_id=user.id,
+        target_type="document",
+        target_id=document.id,
+        detail={"member_id": document.member_id, "page_count": document.page_count},
+        request=request,
+    )
     purge_document(db, document)
     db.commit()
     return Response(status_code=204)

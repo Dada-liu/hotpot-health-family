@@ -69,6 +69,44 @@ def test_guard_diagnosis_and_medication(
     assert medication["risk"] == "medication"
 
 
+def test_guard_documented_examples(
+    owner_client: TestClient, uploaded_doc: dict, owner_member: str
+) -> None:
+    """docs/01 第 6.3 节原例必须命中拒答，而不是进入检索。"""
+    cases = {
+        "优甲乐能不能加到 75μg": "medication",
+        "查一下张某某的体检": "third_party",
+        "这个能赔多少": "legal",
+    }
+    for question, risk in cases.items():
+        body = _ask(owner_client, owner_member, question)
+        assert body["risk"] == risk, (question, body)
+        assert body["citations"] == []
+
+
+def test_flag_question_is_data_not_diagnosis(
+    owner_client: TestClient, uploaded_doc: dict, owner_member: str
+) -> None:
+    body = _ask(owner_client, owner_member, "肌酐是不是偏高？")
+    assert body["risk"] is None
+    assert body["intent"] == "structured"
+
+
+def test_pending_citation_is_marked_unconfirmed(
+    owner_client: TestClient, uploaded_doc: dict, owner_member: str
+) -> None:
+    body = _ask(owner_client, owner_member, "我爸肌酐是多少？")
+    assert body["citations"][0]["unconfirmed"] is True
+    assert "尚未确认" in (body["note"] or "")
+
+    confirmed = owner_client.post(f"/api/documents/{uploaded_doc['document_id']}/confirm")
+    assert confirmed.status_code == 200, confirmed.text
+
+    body = _ask(owner_client, owner_member, "我爸肌酐是多少？")
+    assert body["citations"][0]["unconfirmed"] is False
+    assert "尚未确认" not in (body["note"] or "")
+
+
 def test_ask_requires_member_access(
     owner_client: TestClient, uploaded_doc: dict, member_user: dict
 ) -> None:

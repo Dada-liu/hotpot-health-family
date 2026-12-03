@@ -6,6 +6,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ingest.analyte import AnalyteDict
@@ -33,6 +34,7 @@ class Citation:
     bbox: list[float] | None
     title: str
     snippet: str
+    unconfirmed: bool = False
 
 
 @dataclass
@@ -94,6 +96,24 @@ def _add_chunk_citation(hit: ChunkHit, handle: str) -> Citation:
     )
 
 
+def _mark_unconfirmed(db: Session, citations: list[Citation]) -> bool:
+    """给引用标注来源文档是否尚未确认；返回是否存在未确认来源。"""
+    document_ids = {item.document_id for item in citations}
+    if not document_ids:
+        return False
+    pending = set(
+        db.scalars(
+            select(Document.id).where(
+                Document.id.in_(document_ids),
+                Document.review_status.in_(["pending", "partial"]),
+            )
+        )
+    )
+    for item in citations:
+        item.unconfirmed = item.document_id in pending
+    return bool(pending)
+
+
 def _structured_answer(db: Session, rows: list[LabResult]) -> Answer:
     cache: dict[str, str] = {}
     citations: list[Citation] = []
@@ -102,12 +122,9 @@ def _structured_answer(db: Session, rows: list[LabResult]) -> Answer:
         groups.setdefault(row.analyte_name, []).append(row)
 
     sentences: list[str] = []
-    pending = False
     for name, items in list(groups.items())[:2]:
         items.sort(key=lambda r: (r.measured_at is None, r.measured_at))
         earliest, latest = items[0], items[-1]
-        if latest.review_status == "pending":
-            pending = True
 
         ref = _range_text(latest)
         handle = f"S{len(citations) + 1}"
@@ -123,7 +140,12 @@ def _structured_answer(db: Session, rows: list[LabResult]) -> Answer:
             handle2 = f"S{len(citations) + 1}"
             citations.append(_add_lab_citation(db, earliest, handle2, cache))
             delta = None
-            if latest.value_num is not None and earliest.value_num is not None:
+            # 单位不同不做减法：docs/05 第 3 节要求单位不一致时分组展示，不合并。
+            if (
+                latest.value_num is not None
+                and earliest.value_num is not None
+                and latest.unit == earliest.unit
+            ):
                 delta = latest.value_num - earliest.value_num
             delta_text = f"，变化 {delta:+.1f}".rstrip("0").rstrip(".") if delta is not None else ""
             sentence += (
@@ -133,12 +155,12 @@ def _structured_answer(db: Session, rows: list[LabResult]) -> Answer:
         sentences.append(sentence)
 
     answer = "档案里的记录：" + "；".join(sentences) + "。"
-    note = "其中标注为待确认的数值来自自动识别，建议核对原报告。" if pending else None
+    unconfirmed = _mark_unconfirmed(db, citations)
     return Answer(
         intent="structured",
         answer=answer + DISCLAIMER,
         citations=citations,
-        note=note,
+        note=_note([], unconfirmed),
         degraded=False,  # 结构化路径按设计就是确定性 SQL 输出，非降级
     )
 
@@ -175,14 +197,17 @@ _DEGRADATION_NOTES = {
     "rerank": "重排服务暂不可用，本次按融合分数排序。",
     "llm": "生成模型暂不可用或引用校验未通过，以下为原文摘录。",
 }
+UNCONFIRMED_NOTE = "其中部分内容来自尚未确认的自动识别，请对照原报告核对。"
 
 
-def _note(degradations: list[str]) -> str | None:
+def _note(degradations: list[str], unconfirmed: bool = False) -> str | None:
     notes = [
         _DEGRADATION_NOTES[code]
         for code in ("embedding", "embedding_stale", "rerank", "llm")
         if code in degradations
     ]
+    if unconfirmed:
+        notes.append(UNCONFIRMED_NOTE)
     return "；".join(notes) if notes else None
 
 
@@ -233,7 +258,7 @@ def ask(db: Session, member: Member, question: str) -> Answer:
         else:
             result.degradations.append("rerank")
     if result.used_rerank:
-        hits = candidates  # rerank_pass 已按 min_rerank_score 做"有没有答案"门控
+        hits = candidates  # 重排只排序截断，不做绝对分数门控
     else:
         lexical_ids = {hit.chunk.id for hit in result.lexical}
         hits = [hit for hit in candidates if hit.chunk.id in lexical_ids]
@@ -273,16 +298,18 @@ def ask(db: Session, member: Member, question: str) -> Answer:
             )
             for item in generated.citations
         ]
+        unconfirmed = _mark_unconfirmed(db, citations)
         answer = Answer(
             intent="narrative",
             answer=generated.answer_md + DISCLAIMER,
             citations=citations,
-            note=_note(degradations),
+            note=_note(degradations, unconfirmed),
             degraded=bool(degradations),
         )
     else:
         degradations.append("llm")
         answer = _template_narrative(db, hits)
-        answer.note = _note(degradations)
+        unconfirmed = _mark_unconfirmed(db, answer.citations)
+        answer.note = _note(degradations, unconfirmed)
     answer.latency_ms = int((time.perf_counter() - started) * 1000)
     return answer

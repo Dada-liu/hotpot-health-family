@@ -13,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -339,6 +340,32 @@ class Message(Base):
     intent: Mapped[str | None] = mapped_column(String(32), nullable=True)
     degraded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class AuditLog(Base):
+    """审计事件。只记动作与对象 id，不记正文、姓名、数值。
+
+    household_id 允许为空：未知邮箱的失败登录没有可归属的家庭。
+    ip 用 text(45) 而不是 inet：测试客户端的主机名不是合法 inet 字面量。
+    """
+
+    __tablename__ = "audit_log"
+    __table_args__ = (
+        Index("audit_action_idx", "action", "created_at"),
+        Index("audit_household_idx", "household_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    household_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    actor_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    detail: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)
+    ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

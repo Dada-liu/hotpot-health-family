@@ -1686,6 +1686,11 @@ textarea.input {
   line-height: 1.5;
 }
 
+.evidence-item__badge {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
 .evidence-item__snippet {
   font-size: 13px;
   line-height: 1.65;

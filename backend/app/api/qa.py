@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.api.deps import current_user, get_accessible_member
 from app.api.schemas import AskIn, AskOut, CitationOut
+from app.core.audit import record
 from app.core.db import get_session
 from app.qa import dialog
 from app.qa.service import ask
@@ -18,6 +19,7 @@ router = APIRouter(prefix="/qa", tags=["qa"])
 @router.post("/ask", response_model=AskOut)
 def ask_question(
     payload: AskIn,
+    request: Request,
     db: Session = Depends(get_session),
     user: AppUser = Depends(current_user),
 ) -> AskOut:
@@ -45,6 +47,22 @@ def ask_question(
     dialog.record(
         db, conversation, "assistant", answer.answer, intent=answer.intent, degraded=answer.degraded
     )
+    record(
+        db,
+        action="qa.ask",
+        household_id=user.household_id,
+        actor_id=user.id,
+        target_type="conversation",
+        target_id=conversation.id,
+        detail={
+            "conversation_id": conversation.id,
+            "member_scope": member.id,
+            "intent": answer.intent,
+            "risk": answer.risk,
+        },
+        request=request,
+    )
+    db.commit()
 
     return AskOut(
         intent=answer.intent,
@@ -58,6 +76,7 @@ def ask_question(
                 bbox=item.bbox,
                 title=item.title,
                 snippet=item.snippet,
+                unconfirmed=item.unconfirmed,
             )
             for item in answer.citations
         ],

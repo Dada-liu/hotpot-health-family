@@ -318,9 +318,12 @@ onMounted(load);
                 </span>
               </span>
               <span class="result-row__ref">
-                参考
-                {{ item.ref_low ?? "?" }}–{{ item.ref_high ?? "?" }}
-                <template v-if="item.unit"> {{ item.unit }}</template>
+                <template v-if="item.ref_low !== null || item.ref_high !== null">
+                  参考
+                  {{ item.ref_low ?? "?" }}–{{ item.ref_high ?? "?" }}
+                  <template v-if="item.unit"> {{ item.unit }}</template>
+                </template>
+                <template v-else>报告未提供参考范围</template>
                 · {{ FLAG_LABEL[item.flag] ?? "未判定" }}
               </span>
             </button>

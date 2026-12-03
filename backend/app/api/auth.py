@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import current_user
 from app.api.schemas import AuthOut, BootstrapIn, LoginIn, UserOut
+from app.core.audit import record
 from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.errors import AppError
@@ -75,6 +76,16 @@ def bootstrap(
     db.add(household)
     db.flush()  # 先落 household，满足 app_user 的外键
     db.add(user)
+    record(
+        db,
+        action="auth.bootstrap",
+        household_id=household.id,
+        actor_id=user.id,
+        target_type="household",
+        target_id=household.id,
+        detail={"role": "owner"},
+        request=request,
+    )
     db.commit()
 
     csrf_token = _issue_session(request, response, user)
@@ -106,6 +117,25 @@ def login(
             if user.failed_attempts >= LOCK_AFTER_FAILURES:
                 user.locked_until = now + timedelta(minutes=LOCK_MINUTES)
                 user.failed_attempts = 0
+            record(
+                db,
+                action="auth.failed",
+                household_id=user.household_id,
+                actor_id=user.id,
+                target_type="app_user",
+                target_id=user.id,
+                detail={"reason": "bad_password"},
+                request=request,
+            )
+            db.commit()
+        else:
+            record(
+                db,
+                action="auth.failed",
+                target_type="app_user",
+                detail={"reason": "unknown_user"},
+                request=request,
+            )
             db.commit()
         raise AppError("invalid_credentials", "邮箱或口令不正确", status_code=401)
 
@@ -114,6 +144,16 @@ def login(
 
     user.failed_attempts = 0
     user.locked_until = None
+    record(
+        db,
+        action="auth.login",
+        household_id=user.household_id,
+        actor_id=user.id,
+        target_type="app_user",
+        target_id=user.id,
+        detail={"role": user.role},
+        request=request,
+    )
     db.commit()
 
     csrf_token = _issue_session(request, response, user)
