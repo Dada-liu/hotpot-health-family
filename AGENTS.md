@@ -12,6 +12,7 @@ The user is a household record keeper, not a clinician. Treat every design decis
 4. `docs/03-architecture.md` and `docs/06-data-model-and-api.md` — the contracts you must not break.
 5. `docs/11-frontend-guidelines.md` before any UI change — layout, tokens, interaction, accessibility checklist.
 6. The `README.md` and `AGENTS.md` of the directory you are about to change. Every directory has both.
+7. `website/agent-deploy.md` before deploying locally; it is the agent-facing deployment runbook.
 
 If code and docs disagree, the documented contract is the target. Change the doc first, then the code and its tests.
 

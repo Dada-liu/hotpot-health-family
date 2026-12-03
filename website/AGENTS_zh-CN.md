@@ -10,6 +10,7 @@ hotpot 健康家 官网，纯静态，由 GitHub Pages 托管。
 | `styles.css` | 全站布局与响应式断点（1020 / 820 / 620） |
 | `app.js` | 仅导航高亮；内容不依赖 JS 可见 |
 | `404.html` | GitHub Pages 404 |
+| `agent-deploy.md` | Agent 本地部署指南（仅通过 HTML source 的 link 发现） |
 | `robots.txt` | 抓取策略 |
 | `assets/` | 标志、图标、OG 图 |
 | `README.md` | 预览、部署、修改规则 |
@@ -23,6 +24,7 @@ hotpot 健康家 官网，纯静态，由 GitHub Pages 托管。
 5. 在 1440×900 与 390×844 下检查 `scrollWidth === innerWidth`，并检查 hero 示意是否被裁切。
 6. 禁用 JS 检查一次：内容不能依赖滚动 reveal 才可见。
 7. 只通过 `.github/workflows/pages.yml` 部署，不加第二套 Pages 流程。
+8. `agent-deploy.md` 是给 agent 的部署说明；只通过源码中的 `<link rel="alternate">` 暴露，不要加可见的导航或页脚链接。
 
 ## SEO / 社交
 

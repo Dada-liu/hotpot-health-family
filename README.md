@@ -6,6 +6,8 @@
 
 [官网](https://dada-liu.github.io/hotpot-health-family/) · [品牌手册](brand/README.md) · [商业物料](marketing/README.md) · [产品文档](docs/01-requirements.md) · [GitHub](https://github.com/Dada-liu/hotpot-health-family)
 
+> 给 Agent 的部署入口：先读 [website/agent-deploy.md](website/agent-deploy.md)，按文档完成本地部署、健康检查和交付说明。
+
 ![hotpot 健康家产品主视觉](brand/assets/og-image.png)
 
 ## 为什么做

@@ -20,6 +20,7 @@ open http://127.0.0.1:8080
 | `styles.css` | 全站样式与响应式断点（1020 / 820 / 620） |
 | `app.js` | 仅导航高亮；内容不依赖 JS 可见 |
 | `404.html` | GitHub Pages 404 |
+| `agent-deploy.md` | Agent 本地部署指南（仅通过 HTML source 的 link 发现） |
 | `robots.txt` | 允许抓取并声明 sitemap |
 | `sitemap.xml` | 单页 sitemap |
 | `assets/` | 标志、图标、OG 图 |
