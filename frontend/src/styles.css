@@ -53,6 +53,12 @@ body,
   height: 100%;
 }
 
+/* 滚动条稳定：常驻纵向滚动条 + 预留 gutter，切页时 clientWidth 不变、内容不横跳 */
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -248,6 +254,8 @@ a:hover {
   font-size: 14px;
   color: var(--ink-2);
   max-width: 56ch;
+  /* 统一预留两行描述高度，切页时下方内容起点不上下跳；移动端随内容 */
+  min-height: 44px;
 }
 
 .page-head__actions {
@@ -927,6 +935,10 @@ textarea.input {
 @media (max-width: 640px) {
   .content {
     padding: 14px 12px 32px;
+  }
+
+  .page-head__desc {
+    min-height: 0;
   }
 
   .sidebar__account {
