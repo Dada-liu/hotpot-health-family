@@ -18,6 +18,7 @@ const TITLES: Record<string, string> = {
   "document-detail": "报告原文",
   ask: "问答",
   reminders: "提醒",
+  settings: "设置",
 };
 const where = computed(() => TITLES[String(route.name ?? "")] ?? "");
 
@@ -141,6 +142,15 @@ async function logout() {
           <span class="nav__dot" aria-hidden="true"></span>
           提醒
           <span v-if="unread > 0" class="nav__count">{{ unread > 9 ? "9+" : unread }}</span>
+        </RouterLink>
+        <RouterLink
+          v-if="session.isOwner"
+          class="nav__item"
+          :class="{ 'is-active': route.name === 'settings' }"
+          to="/settings"
+        >
+          <span class="nav__dot" aria-hidden="true"></span>
+          设置
         </RouterLink>
       </nav>
 

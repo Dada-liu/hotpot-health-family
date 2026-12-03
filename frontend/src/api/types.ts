@@ -231,3 +231,81 @@ export interface MemberOverview {
   document_count: number;
   pending_count: number;
 }
+
+// ---------- M4：设置 ----------
+
+export interface EmbedSettings {
+  base_url: string;
+  model: string;
+  timeout_s: number;
+  batch_size: number;
+  dim: 1024;
+}
+
+export interface RerankSettings {
+  enabled: boolean;
+  base_url: string;
+  model: string;
+  timeout_s: number;
+  top_n: number;
+  candidate_k: number;
+}
+
+export interface LlmSettings {
+  base_url: string;
+  model: string;
+  temperature: number;
+  timeout_s: number;
+}
+
+export interface OcrSettings {
+  enabled: boolean;
+  min_text_chars: number;
+  dpi: number;
+  engine: "rapidocr";
+}
+
+export interface RetrievalSettings {
+  dense_k: number;
+  lexical_k: number;
+  rrf_k: number;
+  final_k: number;
+}
+
+export interface HouseholdConfig {
+  embed: EmbedSettings;
+  rerank: RerankSettings;
+  llm: LlmSettings;
+  ocr: OcrSettings;
+  retrieval: RetrievalSettings;
+}
+
+export type SettingsSection = keyof HouseholdConfig;
+
+export interface SectionStatus {
+  ok: boolean;
+  latency_ms: number;
+  detail: string;
+  model: string | null;
+  dim: number | null;
+}
+
+export interface ReindexStatus {
+  state: "idle" | "running" | "done" | "failed";
+  total: number;
+  done: number;
+  error: string | null;
+}
+
+export interface SettingsSnapshot {
+  revision: number;
+  updated_at: string | null;
+  updated_by: string | null;
+  allow_external: boolean;
+  config: HouseholdConfig;
+  defaults: HouseholdConfig;
+  sources: Record<string, "db" | "default">;
+  health: Record<string, SectionStatus>;
+  embed_stale_chunks: number;
+  reindex: ReindexStatus;
+}
