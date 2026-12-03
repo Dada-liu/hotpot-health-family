@@ -9,6 +9,7 @@ import { canEditMember } from "@/utils/permissions";
 import ConfirmDeleteDialog from "@/components/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import MemberFormDialog from "@/components/MemberFormDialog.vue";
+import SkeletonLine from "@/components/skeletons/SkeletonLine.vue";
 
 const session = useSessionStore();
 
@@ -105,7 +106,7 @@ onMounted(load);
 </script>
 
 <template>
-  <div>
+  <div class="page-shell">
     <div class="page-head">
       <div>
         <h1>家庭成员</h1>
@@ -128,18 +129,27 @@ onMounted(load);
       </div>
     </div>
 
-    <div v-else-if="loading" class="member-grid" aria-busy="true" aria-label="正在加载成员">
-      <div v-for="index in 3" :key="index" class="card member-card">
-        <div class="member-card__top">
-          <div class="skeleton" style="width: 44px; height: 44px; border-radius: 50%"></div>
-          <div style="flex: 1; display: grid; gap: 8px">
-            <div class="skeleton skeleton--title"></div>
-            <div class="skeleton skeleton--line" style="width: 60%"></div>
+    <template v-else-if="loading">
+      <p class="tiny" style="margin-bottom: 12px"><SkeletonLine width="88px" /></p>
+      <ul class="member-grid skeleton-root" aria-busy="true" style="list-style: none; margin: 0; padding: 0">
+        <li class="visually-hidden">正在加载…</li>
+        <li v-for="index in 3" :key="index" class="card member-card">
+          <div class="member-card__top">
+            <span class="skeleton" style="width: 44px; height: 44px; border-radius: 50%"></span>
+            <div style="flex: 1; display: grid; gap: 8px">
+              <SkeletonLine width="42%" :height="17" />
+              <SkeletonLine width="64px" :height="22" />
+            </div>
           </div>
-        </div>
-        <div class="skeleton skeleton--line" style="width: 40%"></div>
-      </div>
-    </div>
+          <SkeletonLine width="55%" />
+          <SkeletonLine width="72%" />
+          <div class="member-card__foot">
+            <span class="skeleton" style="width: 76px; height: 36px; border-radius: 8px"></span>
+            <span class="skeleton" style="width: 76px; height: 36px; border-radius: 8px"></span>
+          </div>
+        </li>
+      </ul>
+    </template>
 
     <EmptyState
       v-else-if="members.length === 0"

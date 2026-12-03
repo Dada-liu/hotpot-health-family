@@ -18,6 +18,7 @@ import type {
 import EmptyState from "@/components/EmptyState.vue";
 import AppCheckbox from "@/components/controls/AppCheckbox.vue";
 import AppNumberField from "@/components/controls/AppNumberField.vue";
+import SkeletonLine from "@/components/skeletons/SkeletonLine.vue";
 import { useSessionStore } from "@/stores/session";
 
 const session = useSessionStore();
@@ -203,7 +204,7 @@ onBeforeUnmount(() => {
     <EmptyState title="没有权限" description="设置仅家庭档案维护者可见，请联系维护者调整模型配置。" />
   </section>
 
-  <section v-else class="stack settings">
+  <section v-else class="stack settings page-shell">
     <header class="page-head">
       <div>
         <h1>设置</h1>
@@ -213,10 +214,30 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div v-if="loading" class="stack" aria-busy="true">
-      <div class="skeleton skeleton--title"></div>
-      <div class="skeleton skeleton--line"></div>
-      <div class="skeleton skeleton--line"></div>
+    <div v-if="loading" class="stack skeleton-root" aria-busy="true">
+      <span class="visually-hidden">正在加载…</span>
+      <div v-for="i in 5" :key="i" class="card settings__card settings__card--skeleton">
+        <header class="settings__card-head">
+          <div style="flex: 1; display: grid; gap: 8px">
+            <SkeletonLine width="120px" :height="18" />
+            <SkeletonLine width="55%" />
+          </div>
+          <div class="settings__card-actions">
+            <span class="skeleton" style="width: 76px; height: 36px; border-radius: 8px"></span>
+            <span class="skeleton" style="width: 76px; height: 36px; border-radius: 8px"></span>
+          </div>
+        </header>
+        <div class="form-grid">
+          <div class="field">
+            <SkeletonLine width="80px" />
+            <span class="skeleton" style="height: 44px; border-radius: 8px"></span>
+          </div>
+          <div class="field">
+            <SkeletonLine width="80px" />
+            <span class="skeleton" style="height: 44px; border-radius: 8px"></span>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div v-else-if="loadError" class="alert alert--error" role="alert">
@@ -568,6 +589,11 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-height: 168px;
+}
+
+.settings__card--skeleton {
+  min-height: 168px;
 }
 
 .settings__card-head {

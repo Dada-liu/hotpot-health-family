@@ -149,7 +149,7 @@ M0 用"CSS 类 + token"，不引入 UI 框架。同一个模式出现三次以�
 | 提示条 | `.alert` / `.alert--error` / `.alert--warn` | 图标 + 文字 + 可选操作（重试 / 去处理）；不自动消失 |
 | 对话框 | `<dialog class="dialog">` | 原生 dialog + `showModal()`，Esc 关闭，焦点回落到触发元素；破坏性操作必须写明后果 |
 | 引用 chip | `.cite` | 上标数字，`<button>`，`aria-label="引用 3，共 5 条"`，点击打开右侧证据面板 |
-| 骨架 | `.skeleton` | 只在已知内容形状时用；超过 300ms 才出现，避免闪烁 |
+| 骨架 | `.skeleton` | 加载骨架必须复用真实页面外层布局与行/卡片尺寸（见 5.2）；不用于"整页一句正在加载" |
 
 ### 5.1 自定义表单控件（components/controls/）
 
@@ -165,6 +165,18 @@ M0 用"CSS 类 + token"，不引入 UI 框架。同一个模式出现三次以�
 | `AppFilePicker` | `type="file"` | 拖放区 + 按钮；显示文件名/大小、可清除；类型与大小前端即时报错 |
 
 弹层（下拉、日历、建议）统一走 `popover.ts`：`position: fixed` 按触发点定位，不被 `.dialog__body` 的 overflow 裁剪；点击外部、Esc、滚动、窗口缩放时关闭；弹层内 Esc 只关弹层，不关外层对话框。所有弹层在 375px 宽度不溢出视口。
+
+### 5.2 加载骨架（components/skeletons/）
+
+骨架屏必须复用真实页面的外层布局与行/卡片尺寸：加载前后不换结构，第一行落点一致（实测 page-head y 与首行 y 在加载前后完全相同）。
+
+| 组件 | 用途 | 参数 |
+| --- | --- | --- |
+| `SkeletonLine` | 单行 shimmer 线 | `width`、`height` |
+| `SkeletonRows` | 列表行骨架（对齐 `.doc-row` / `.reminder-row` 的 padding 与 min-height） | `rows`、`rowHeight`、`avatar`、`actions`、`framed`（false 时无卡片壳、用分隔线，适合 result-panel / timeline） |
+| `SkeletonCard` | 卡片骨架（标题 + N 行 + 可选 footer） | `lines`、`footer`、`minHeight` |
+
+约定：根节点 `aria-busy="true"` + `.visually-hidden` 的"正在加载…"；`.skeleton-root` 前 80ms 透明、120ms 纯 opacity 淡入（数据 80ms 内返回不闪骨架）；页面根节点 `.page-shell`（桌面 `min-height: calc(100vh - 68px)`，移动端随内容）；page-head 加载时常驻；真实行稳定 min-height（`.member-card` 176 / `.doc-row` 64 / `.reminder-row` 64 / `.settings__card` 168）。禁止"一个 card + 正在加载…"或裸 `skeleton--line` 充当整页 loading。
 
 ## 6. 页面模式
 
@@ -248,7 +260,7 @@ M0 用"CSS 类 + token"，不引入 UI 框架。同一个模式出现三次以�
 
 ## 7. 交互规则
 
-1. **加载**：>300ms 显示骨架；按钮进入 pending 后用文案变化（"保存中…"）而不是转圈遮住按钮。
+1. **加载**：骨架必须与真实布局同构（同 class / 同尺寸，见 5.2），page-head 常驻；按钮进入 pending 后用文案变化（"保存中…"）而不是转圈遮住按钮。
 2. **错误**：就地显示，带下一步。网络错误给"重试"，权限错误给"用有权限的账号登录"，校验错误指到具体字段。禁止只弹一个 toast 就消失。
 3. **破坏性操作**：二次确认，写清后果（"删除后该成员的 12 份报告一并移除，无法恢复"），并要求输入姓名——防手滑，也防误点。不用 `window.confirm/prompt`。
 4. **乐观更新**：不做。健康数据宁可慢半秒，也不要出现"看起来保存了其实没有"。

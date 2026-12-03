@@ -10,6 +10,8 @@ import { canEditMember } from "@/utils/permissions";
 import { DOC_TYPE_LABEL } from "@/utils/documents";
 import EmptyState from "@/components/EmptyState.vue";
 import MemberFormDialog from "@/components/MemberFormDialog.vue";
+import SkeletonLine from "@/components/skeletons/SkeletonLine.vue";
+import SkeletonRows from "@/components/skeletons/SkeletonRows.vue";
 import TrendChart from "@/components/TrendChart.vue";
 
 const route = useRoute();
@@ -26,6 +28,13 @@ const saving = ref(false);
 const editError = ref("");
 
 const canEdit = computed(() => (member.value ? canEditMember(session.user, member.value) : false));
+
+// 加载中也占住编辑入口的位置：owner 与 member 角色都先显示（禁用态），viewer 不显示
+const showEditEntry = computed(() =>
+  loading.value
+    ? Boolean(session.user && session.user.role !== "viewer")
+    : canEdit.value,
+);
 
 function openEdit() {
   editError.value = "";
@@ -78,7 +87,7 @@ onMounted(load);
 </script>
 
 <template>
-  <div>
+  <div class="page-shell">
     <RouterLink class="back-link" to="/">← 返回成员列表</RouterLink>
 
     <div v-if="loadError" class="alert alert--error alert--spaced" role="alert">
@@ -91,30 +100,65 @@ onMounted(load);
       </div>
     </div>
 
-    <div v-else-if="loading" class="card" aria-busy="true">
-      <div class="skeleton skeleton--title"></div>
-      <div class="skeleton skeleton--line"></div>
-    </div>
-
-    <template v-else-if="overview">
+    <template v-else>
       <div class="page-head">
         <div>
-          <h1>{{ overview.name }}</h1>
+          <h1>
+            <SkeletonLine v-if="loading" width="140px" :height="26" />
+            <template v-else>{{ overview?.name }}</template>
+          </h1>
           <p class="page-head__desc">
-            <template v-if="member">
+            <SkeletonLine v-if="loading" width="220px" />
+            <template v-else-if="member">
               {{ member.relation }} · {{ sexLabel(member.sex) }} · {{ ageLabel(member.birth_date) }}
             </template>
             <template v-else>健康档案概览</template>
           </p>
         </div>
         <div class="page-head__actions">
-          <button v-if="canEdit" class="btn" type="button" @click="openEdit">编辑资料</button>
-          <RouterLink class="btn" :to="{ name: 'documents', query: { member: overview.member_id } }">
+          <button v-if="showEditEntry" class="btn" type="button" :disabled="loading" @click="openEdit">
+            编辑资料
+          </button>
+          <RouterLink
+            v-if="overview"
+            class="btn"
+            :to="{ name: 'documents', query: { member: overview.member_id } }"
+          >
             看全部资料
           </RouterLink>
+          <button v-else class="btn" type="button" disabled>看全部资料</button>
         </div>
       </div>
 
+      <div v-if="loading" class="skeleton-root" aria-busy="true">
+        <span class="visually-hidden">正在加载…</span>
+        <div class="stat-row">
+          <div v-for="i in 3" :key="i" class="card stat">
+            <SkeletonLine width="42%" :height="26" />
+            <SkeletonLine width="64%" />
+          </div>
+        </div>
+        <section class="stack" style="margin-top: 20px">
+          <div class="section-head">
+            <h2>最新指标</h2>
+          </div>
+          <div class="latest-grid">
+            <div v-for="i in 3" :key="i" class="card latest-card">
+              <SkeletonLine width="50%" />
+              <SkeletonLine width="72%" :height="22" />
+              <SkeletonLine width="62%" />
+            </div>
+          </div>
+        </section>
+        <section class="stack" style="margin-top: 24px">
+          <div class="section-head">
+            <h2>就诊与检查记录</h2>
+          </div>
+          <SkeletonRows :rows="2" :row-height="52" :framed="false" />
+        </section>
+      </div>
+
+      <template v-else-if="overview">
       <div class="stat-row">
         <div class="card stat">
           <span class="stat__value">{{ overview.document_count }}</span>
@@ -207,6 +251,7 @@ onMounted(load);
             </li>
           </ol>
         </section>
+      </template>
       </template>
     </template>
 

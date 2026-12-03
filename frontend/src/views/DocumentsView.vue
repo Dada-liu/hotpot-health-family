@@ -9,6 +9,8 @@ import AppFilePicker from "@/components/controls/AppFilePicker.vue";
 import AppSelect from "@/components/controls/AppSelect.vue";
 import ConfirmActionDialog from "@/components/ConfirmActionDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
+import SkeletonLine from "@/components/skeletons/SkeletonLine.vue";
+import SkeletonRows from "@/components/skeletons/SkeletonRows.vue";
 import { useSessionStore } from "@/stores/session";
 import { sizeText, statusOf, titleOf } from "@/utils/documents";
 
@@ -141,7 +143,7 @@ onMounted(boot);
 </script>
 
 <template>
-  <section>
+  <section class="page-shell">
     <div class="page-head">
       <div>
         <h1>文档库</h1>
@@ -179,30 +181,39 @@ onMounted(boot);
     <div class="docs-layout">
       <aside class="docs-filter" aria-label="按成员筛选">
         <p class="docs-filter__label">成员</p>
-        <button
-          class="docs-filter__item"
-          :class="{ 'is-active': filterMember === '' }"
-          type="button"
-          @click="pickFilter('')"
-        >
-          全部成员
-        </button>
-        <button
-          v-for="item in members"
-          :key="item.id"
-          class="docs-filter__item"
-          :class="{ 'is-active': item.id === filterMember }"
-          type="button"
-          @click="pickFilter(item.id)"
-        >
-          {{ item.name }}
-        </button>
+        <template v-if="loading">
+          <span v-for="i in 4" :key="i" class="skeleton docs-filter__skeleton" aria-hidden="true"></span>
+        </template>
+        <template v-else>
+          <button
+            class="docs-filter__item"
+            :class="{ 'is-active': filterMember === '' }"
+            type="button"
+            @click="pickFilter('')"
+          >
+            全部成员
+          </button>
+          <button
+            v-for="item in members"
+            :key="item.id"
+            class="docs-filter__item"
+            :class="{ 'is-active': item.id === filterMember }"
+            type="button"
+            @click="pickFilter(item.id)"
+          >
+            {{ item.name }}
+          </button>
+        </template>
       </aside>
 
       <div class="docs-main">
-        <p class="docs-count">{{ filterLabel }} · {{ docs.length }} 份资料</p>
+        <p v-if="!loading" class="docs-count">{{ filterLabel }} · {{ docs.length }} 份资料</p>
+        <p v-else class="docs-count"><SkeletonLine width="128px" /></p>
 
-        <div v-if="loading" class="card docs-skeleton" aria-busy="true">正在加载…</div>
+        <div v-if="loading" class="skeleton-root" aria-busy="true">
+          <span class="visually-hidden">正在加载…</span>
+          <SkeletonRows :rows="4" :row-height="64" actions />
+        </div>
 
         <EmptyState
           v-else-if="docs.length === 0"

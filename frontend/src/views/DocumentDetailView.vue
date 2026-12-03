@@ -13,6 +13,8 @@ import type { DocumentDetail, LabResult, Member } from "@/api/types";
 import AppDialog from "@/components/AppDialog.vue";
 import ConfirmActionDialog from "@/components/ConfirmActionDialog.vue";
 import PageViewer from "@/components/PageViewer.vue";
+import SkeletonLine from "@/components/skeletons/SkeletonLine.vue";
+import SkeletonRows from "@/components/skeletons/SkeletonRows.vue";
 import { useSessionStore } from "@/stores/session";
 import { DOC_TYPE_LABEL, FLAG_LABEL, sizeText, statusOf, titleOf } from "@/utils/documents";
 
@@ -169,7 +171,7 @@ onMounted(load);
 </script>
 
 <template>
-  <section>
+  <section class="page-shell">
     <div class="page-head">
       <div>
         <RouterLink class="back-link" :to="{ name: 'documents' }">← 返回文档库</RouterLink>
@@ -179,9 +181,12 @@ onMounted(load);
             {{ statusOf(doc).label }}
           </span>
         </h1>
-        <p v-if="doc" class="page-head__desc">
-          {{ memberName }} · {{ doc.org ?? "未识别机构" }} ·
-          {{ doc.doc_date ?? "未识别日期" }} · {{ sizeText(doc.file_size) }}
+        <p class="page-head__desc">
+          <template v-if="doc">
+            {{ memberName }} · {{ doc.org ?? "未识别机构" }} ·
+            {{ doc.doc_date ?? "未识别日期" }} · {{ sizeText(doc.file_size) }}
+          </template>
+          <SkeletonLine v-else-if="loading" width="260px" />
         </p>
       </div>
       <div class="page-head__actions">
@@ -224,7 +229,26 @@ onMounted(load);
       </div>
     </div>
 
-    <div v-if="loading" class="card" aria-busy="true">正在加载原文…</div>
+    <div v-if="loading" class="detail-layout skeleton-root" aria-busy="true">
+      <span class="visually-hidden">正在加载…</span>
+      <div class="card viewer-card">
+        <div class="viewer-toolbar">
+          <SkeletonLine width="72px" />
+          <div class="viewer-toolbar__nav">
+            <span class="skeleton" style="width: 64px; height: 36px; border-radius: 8px"></span>
+            <SkeletonLine width="72px" />
+            <span class="skeleton" style="width: 64px; height: 36px; border-radius: 8px"></span>
+          </div>
+        </div>
+        <div class="skeleton doc-skeleton-page"></div>
+      </div>
+      <aside class="card result-panel" aria-hidden="true">
+        <div class="result-panel__head">
+          <h2>指标</h2>
+        </div>
+        <SkeletonRows :rows="5" :row-height="64" :framed="false" actions />
+      </aside>
+    </div>
 
     <div v-else-if="doc" class="detail-layout">
       <div class="card viewer-card">

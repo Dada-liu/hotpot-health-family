@@ -21,6 +21,7 @@ import { KIND_LABEL, describeRrule, dueText } from "@/utils/reminders";
 import ConfirmActionDialog from "@/components/ConfirmActionDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ReminderFormDialog from "@/components/ReminderFormDialog.vue";
+import SkeletonRows from "@/components/skeletons/SkeletonRows.vue";
 
 const session = useSessionStore();
 
@@ -148,7 +149,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div>
+  <div class="page-shell">
     <div class="page-head">
       <div>
         <h1>提醒</h1>
@@ -171,10 +172,21 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-else-if="loading" class="card" aria-busy="true">
-      <div class="skeleton skeleton--title"></div>
-      <div class="skeleton skeleton--line"></div>
-    </div>
+    <template v-else-if="loading">
+      <section class="stack">
+        <div class="section-head">
+          <h2>现在要处理</h2>
+        </div>
+        <SkeletonRows :rows="1" :row-height="64" actions />
+      </section>
+
+      <section class="stack" style="margin-top: 24px">
+        <div class="section-head">
+          <h2>提醒规则</h2>
+        </div>
+        <SkeletonRows :rows="3" :row-height="64" actions />
+      </section>
+    </template>
 
     <template v-else>
       <div v-if="actionError" class="alert alert--error alert--spaced" role="alert">
@@ -223,7 +235,7 @@ onBeforeUnmount(() => {
         </ul>
       </section>
 
-      <section class="stack" style="margin-top: 32px">
+      <section class="stack" style="margin-top: 24px">
         <div class="section-head">
           <h2>提醒规则</h2>
           <span class="result-panel__count">{{ activeReminders.length }}</span>

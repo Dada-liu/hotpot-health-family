@@ -5,6 +5,7 @@ import { ApiError, request } from "@/api/client";
 import { askQuestion } from "@/api/qa";
 import type { AskAnswer, Citation, Member } from "@/api/types";
 import EmptyState from "@/components/EmptyState.vue";
+import SkeletonLine from "@/components/skeletons/SkeletonLine.vue";
 
 const router = useRouter();
 
@@ -130,7 +131,7 @@ onMounted(loadMembers);
 </script>
 
 <template>
-  <section>
+  <section class="page-shell">
     <div class="page-head">
       <div>
         <h1>问答</h1>
@@ -147,16 +148,27 @@ onMounted(loadMembers);
     </div>
 
     <div class="member-switch" role="group" aria-label="选择提问对象">
-      <button
-        v-for="item in members"
-        :key="item.id"
-        class="member-chip"
-        :class="{ 'is-active': item.id === memberId }"
-        type="button"
-        @click="switchMember(item.id)"
-      >
-        {{ item.name }}
-      </button>
+      <template v-if="loadingMembers">
+        <span
+          v-for="width in [72, 88, 64]"
+          :key="width"
+          class="skeleton"
+          :style="{ width: `${width}px`, height: '40px', borderRadius: '999px' }"
+          aria-hidden="true"
+        ></span>
+      </template>
+      <template v-else>
+        <button
+          v-for="item in members"
+          :key="item.id"
+          class="member-chip"
+          :class="{ 'is-active': item.id === memberId }"
+          type="button"
+          @click="switchMember(item.id)"
+        >
+          {{ item.name }}
+        </button>
+      </template>
     </div>
 
     <div class="ask-layout">
@@ -198,7 +210,13 @@ onMounted(loadMembers);
           <div class="alert__body">{{ askError }}</div>
         </div>
 
-        <div v-if="asking" class="card ask-loading" aria-busy="true">正在翻档案与原文…</div>
+        <div v-if="asking" class="card answer-card ask-loading-card skeleton-root" aria-busy="true">
+          <span class="visually-hidden">正在翻档案与原文…</span>
+          <SkeletonLine width="64px" />
+          <SkeletonLine width="92%" :height="16" />
+          <SkeletonLine width="78%" :height="16" />
+          <SkeletonLine width="40%" />
+        </div>
 
         <article v-else-if="answer" class="card answer-card">
           <div v-if="isEmergency" class="alert alert--danger alert--spaced" role="alert">
@@ -302,3 +320,12 @@ onMounted(loadMembers);
     </div>
   </section>
 </template>
+
+<style scoped>
+.ask-loading-card {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-height: 180px;
+}
+</style>
