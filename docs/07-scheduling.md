@@ -235,7 +235,7 @@ RETURNING o.id, o.reminder_id, o.due_at;
 
 未覆盖：跨时区、夏令时、`BYDAY` 组合、missed 汇总——这些要么没有第二个时区，要么需要常驻调度才有意义。
 
-M5 删除语义修正（决策：代码已对齐）：原实现依赖 `ON DELETE SET NULL`，删文档后提醒仍在但来源为空，与 `docs/01` 验收第 10 条和 AGENTS 的"派生提醒一并真删"冲突。现改为 `purge_document` 先删 `source_document_id = 文档 id` 的提醒，再删文档；`tests/integration/test_reminders.py::test_delete_document_removes_derived_reminders` 覆盖。`next_due` 也从 3 次改为 5 次，对齐 FR-18。
+M5 删除语义修正（决策：代码已实现）：原实现依赖 `ON DELETE SET NULL`，删文档后提醒仍在但来源为空，与 `docs/01` 验收第 10 条和 AGENTS 的"派生提醒一并真删"冲突。现改为 `purge_document` 先删 `source_document_id = 文档 id` 的提醒，再删文档；`tests/integration/test_reminders.py::test_delete_document_removes_derived_reminders` 覆盖。`next_due` 也从 3 次改为 5 次，对齐 FR-18。
 
 ## 11. 验收
 

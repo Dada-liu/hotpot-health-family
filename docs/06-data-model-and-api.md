@@ -179,7 +179,7 @@ CREATE INDEX lr_member_analyte ON lab_result (household_id, member_id, analyte_i
 CREATE INDEX lr_doc ON lab_result (document_id);
 ```
 
-与目标设计的差异（决策：文档已对齐）：
+与目标设计的差异（决策：文档已修改（和代码对齐））：
 
 - `raw_name/raw_value/unit_raw/unit_norm/ref_raw/ref_text/ref_by_sex/flag_source/row_no/block_id/chunk_id/original_value/specimen` 均未建；`analyte_name` 即规范名，`unit` 即原文单位，`value_text` 即原值文本。
 - `flag` 域是 `high/low/normal/unknown`，不是 `H/L/N`；`flag_source` 不存在（原文 ↑/↓ 只留在 `source_text`）。
@@ -500,11 +500,11 @@ v1（M0–M5）实际建了 **17 张表**：
 
 | 未建表 | 影响 | 怎么处理 |
 | --- | --- | --- |
-| `clinical_event` / `medication` / `cost_item` / `invoice` | 就诊时间线、用药、费用、发票类问题无法结构化回答 | 缺口已登记。触发条件：这些类别进评测集或用户明确要求 |
-| `job` | 无异步队列；上传同步执行，进程崩溃时该次导入失败需重传 | 文档已对齐（单进程）。多实例或并发导入 > 3 时补 |
-| `ingest_run` | 无解析质量统计 | 缺口已登记。见 04 §9 |
-| `qa_trace` | 无候选/分数/引用校验 trace，召回失败不可复盘 | 缺口已登记。见 03 §9 |
-| `message_citation` | 引用只随响应返回，不落库；刷新后无法回看某条答案的引用 | 缺口已登记。当前 `message` 只存正文与 intent |
+| `clinical_event` / `medication` / `cost_item` / `invoice` | 就诊时间线、用药、费用、发票类问题无法结构化回答 | 文档保持不变（待修改代码）。触发条件：这些类别进评测集或用户明确要求 |
+| `job` | 无异步队列；上传同步执行，进程崩溃时该次导入失败需重传 | 文档已修改（和代码对齐）（单进程）。多实例或并发导入 > 3 时补 |
+| `ingest_run` | 无解析质量统计 | 文档保持不变（待修改代码）。见 04 §9 |
+| `qa_trace` | 无候选/分数/引用校验 trace，召回失败不可复盘 | 文档保持不变（待修改代码）。见 03 §9 |
+| `message_citation` | 引用只随响应返回，不落库；刷新后无法回看某条答案的引用 | 文档保持不变（待修改代码）。当前 `message` 只存正文与 intent |
 
 `chunk` 的实际列也没有 `sparse` 与 `tsv`（见 2.4 的 M1.1 / M3 注记）；`chunk_parent` 与 `chunk` 的 `heading_path` 存在但恒为 `[]`。
 
@@ -549,7 +549,7 @@ v1（M0–M5）实际建了 **17 张表**：
 | POST/GET | `/settings/models/reindex` | 启动 / 查询重建索引 |
 | GET | `/healthz` | 存活与依赖检查（不在 `/api` 下） |
 
-契约里列出、但 v1 **未实装**的路径：`GET /me`（实为 `/auth/me`）、`/documents` 的 `doc_type/from/to/q/page/size` 筛选、`POST /documents/{id}/reprocess`、`GET /reviews` 与 `/reviews/*`（由 `PATCH .../results/{id}` + `POST .../confirm` 替代）、`/members/{id}/lab-results|lab-trend|timeline|costs`（概览接口只给聚合）、`/conversations*`、`POST /export`、`GET /metrics`。决策：文档已对齐（已实装路径以此表为准）；`/reviews` 与筛选参数属于还没做，见 4.2.2。
+契约里列出、但 v1 **未实装**的路径：`GET /me`（实为 `/auth/me`）、`/documents` 的 `doc_type/from/to/q/page/size` 筛选、`POST /documents/{id}/reprocess`、`GET /reviews` 与 `/reviews/*`（由 `PATCH .../results/{id}` + `POST .../confirm` 替代）、`/members/{id}/lab-results|lab-trend|timeline|costs`（概览接口只给聚合）、`/conversations*`、`POST /export`、`GET /metrics`。决策：文档已修改（和代码对齐）（已实装路径以此表为准）；`/reviews` 与筛选参数属于还没做，见 4.2.2。
 
 ### 4.2 上传
 
@@ -646,7 +646,7 @@ M5 实装：**没有 SSE**，上例是目标契约。实际返回 `application/j
 | 500 | `internal_error` | 未预期错误 | 报错 + request_id |
 | 500 | `parse_failed` | 页面渲染失败（预览图） | 提示重试 |
 
-与目标契约的差异（决策：文档已对齐）：
+与目标契约的差异（决策：文档已修改（和代码对齐））：
 
 - `duplicate_document` 不返回 409：重复文件是 **200 + `duplicate=true`**，前端跳已有文档。
 - `forbidden_member` 未使用：无权访问成员/文档统一 **404 `not_found`**，避免通过状态码枚举他人 id。M5 越权测试按 404 断言。
@@ -728,7 +728,7 @@ M5 实装：**没有 SSE**，上例是目标契约。实际返回 `application/j
 | 删除与检索并发 | 删除是硬删（`document` 级联 `page/block/chunk/lab_result`），不是先置 `deleted_at`；检索 `JOIN document` 过滤 `deleted_at IS NULL` 只对历史遗留软删记录有意义 |
 | 会话并发写 | 未做串行化（无 advisory lock）；同一 `conversation_id` 的并发写入可能交错，单用户场景未处理 |
 
-M5 决策：前四行按实装收敛（文档已对齐）；会话串行化缺口已登记。提醒的 `FOR UPDATE SKIP LOCKED` 只在多 worker 下有意义，v1 单进程不需要。
+M5 决策：前四行按实装收敛（文档已修改（和代码对齐））；会话串行化文档保持不变（待修改代码）。提醒的 `FOR UPDATE SKIP LOCKED` 只在多 worker 下有意义，v1 单进程不需要。
 
 ## 6. 备份与恢复
 
