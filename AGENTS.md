@@ -35,6 +35,8 @@ If code and docs disagree, the documented contract is the target. Change the doc
 
 # Architecture invariants
 
+v1 (M0–M5) does not yet run a worker, the six-stage pipeline, LangGraph, or household-wide retrieval; the gap and its trigger conditions are recorded in `docs/03-architecture.md` §11. The rules below remain the target: new code must not widen the gap, and any contract change must update that table in the same commit.
+
 - Dependency direction is one-way: `web -> api types`, `api -> services -> store`, `ingest -> store`, `qa -> retrieve -> store`, `worker -> schedule -> store`. No service imports the web layer; no store module imports a service.
 - PostgreSQL is the only stateful dependency. Vectors, full-text index, task queue rows, and LangGraph checkpoints all live in it. Do not add Redis, a message broker, or a second database without an ADR in `docs/03-architecture.md`.
 - The document pipeline is a resumable state machine (`uploaded -> classified -> parsed -> structured -> indexed -> confirmed | failed`). Every stage is idempotent on `document_id + stage + parser_version`; re-running a stage must not duplicate chunks or embeddings.
@@ -56,7 +58,7 @@ If code and docs disagree, the documented contract is the target. Change the doc
 
 - Health data is sensitive personal information under PIPL. Default deployment is single-household, loopback-bound, no telemetry, no third-party model call unless explicitly enabled in settings.
 - Do not log document text, extracted values, prompts, or answers at INFO level. Log identifiers and counts only. Redact before persisting any error payload.
-- Encrypt at rest: TLS for transit, column-level encryption for free-text clinical content and identifiers, encrypted backups.
+- Encrypt at rest: TLS for transit, column-level encryption for free-text clinical content and identifiers, encrypted backups. v1 does not yet encrypt `member.note`/`email` and has not verified encrypted backups; see `docs/09-security-privacy.md` §12 before claiming this is done.
 - Deletion must be a real deletion path (document, chunks, structured rows, derived reminders) plus an audit record that the deletion happened — not a soft flag alone.
 
 # Code quality
@@ -72,7 +74,7 @@ If code and docs disagree, the documented contract is the target. Change the doc
 
 - Run the narrowest relevant check first, then full gates: `make lint`, `make typecheck`, `make test`.
 - Every parser change needs a fixture document plus a golden structured-output test.
-- Every retrieval change needs the 50-query eval suite (`make eval`) and a comparison against the recorded baseline in `docs/08-evaluation.md`.
+- Every retrieval change needs the 50-case smoke suite (`make eval-fast`) plus the full test suite. Metric gates (Recall@10, MRR, faithfulness) are not yet runnable because `eval/dataset/qa_v0.jsonl` has no gold labels; do not quote them as measured. See `docs/08-evaluation.md` §12.
 - Reminder logic is tested with a fake clock and explicit timezone (`Asia/Shanghai`), including DST-free but leap-year and month-end cases.
 - UI flows need loading, empty, error, and "no citation available" states.
 
@@ -86,11 +88,12 @@ If code and docs disagree, the documented contract is the target. Change the doc
 Planned root commands (available once M0 scaffolding lands):
 
 ```bash
-make dev          # api (uvicorn --reload) + web (vite) + worker
+make dev          # api (uvicorn --reload) + web (vite)
 make lint         # ruff + eslint
 make typecheck    # mypy + vue-tsc
 make test         # pytest + vitest
-make eval         # 50-query RAG eval, writes eval/reports/<timestamp>.json
+make eval-fast    # 50-case smoke suite (pytest); metric gates are not implemented
 make up           # docker compose up -d
 make migrate      # alembic upgrade head
+make seed-dict    # idempotent analyte dictionary seed
 ```

@@ -34,6 +34,8 @@
 
 # 架构不变量
 
+v1（M0–M5）还没有 worker、六阶段流水线、LangGraph 与全家检索；差距与触发条件记录在 `docs/03-architecture.md` 第 11 节。下面是目标不变式：新增代码不得扩大差距，动契约必须同步改那张表。
+
 - 依赖单向：`web -> api types`，`api -> services -> store`，`ingest -> store`，`qa -> retrieve -> store`，`worker -> schedule -> store`。service 不得 import web 层，store 不得 import service。
 - PostgreSQL 是唯一有状态的依赖。向量、全文索引、任务队列行、LangGraph checkpoint 都在里面。新增 Redis、消息队列或第二个数据库，必须先写 ADR 进 `docs/03-architecture.md`。
 - 文档处理是**可恢复的状态机**（`uploaded -> classified -> parsed -> structured -> indexed -> confirmed | failed`）。每个阶段按 `document_id + stage + parser_version` 幂等；重跑不得产生重复 chunk 或重复 embedding。
@@ -55,7 +57,7 @@
 
 - 按《个人信息保护法》，医疗健康信息属于敏感个人信息。默认单家庭部署、只监听回环地址、无遥测、不调用第三方模型（除非用户在设置里显式开启）。
 - INFO 级别日志不得出现文档正文、抽取结果、提示词、答案；只记标识与计数。错误负载落盘前必须脱敏。
-- 静态加密：传输走 TLS，临床自由文本与身份字段做字段级加密，备份加密。
+- 静态加密：传输走 TLS，临床自由文本与身份字段做字段级加密，备份加密。v1 尚未加密 `member.note`/`email`，也未验证加密备份；对外说“已加密”之前先看 `docs/09-security-privacy.md` 第 12 节。
 - 删除必须是真删除（文档、chunk、结构化行、派生提醒），并留下"删除已发生"的审计记录，而不是只改个软标记。
 
 # 代码质量
@@ -71,7 +73,7 @@
 
 - 先跑最窄的相关检查，再跑全量：`make lint`、`make typecheck`、`make test`。
 - 解析器改动必须附 fixture 文档 + 黄金结构化输出测试。
-- 检索改动必须跑 50 条评测（`make eval`），并与 `docs/08-evaluation.md` 里记录的基线对比。
+- 检索改动必须跑 50 条烟测（`make eval-fast`）加全量测试。Recall@10、MRR、忠实度等指标门禁还不能跑，因为 `eval/dataset/qa_v0.jsonl` 没有 gold 标注；不得把它们当成已测量。见 `docs/08-evaluation.md` 第 12 节。
 - 提醒逻辑用假时钟 + 显式时区（`Asia/Shanghai`）测试，覆盖闰年与月末。
 - UI 流程要有 loading、空、错误、"无引用可展示"四种状态。
 
@@ -85,11 +87,12 @@
 计划中的根命令（M0 脚手架落地后可用）：
 
 ```bash
-make dev          # api (uvicorn --reload) + web (vite) + worker
+make dev          # api (uvicorn --reload) + web (vite)
 make lint         # ruff + eslint
 make typecheck    # mypy + vue-tsc
 make test         # pytest + vitest
-make eval         # 50 条 RAG 评测，输出 eval/reports/<timestamp>.json
+make eval-fast    # 50 条烟测（pytest）；指标门禁未实现
 make up           # docker compose up -d
 make migrate      # alembic upgrade head
+make seed-dict    # 幂等补齐指标词典
 ```

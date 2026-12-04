@@ -368,7 +368,7 @@ class MemberOverviewOut(BaseModel):
     pending_count: int
 
 
-# ---------- M4：设置（契约见 docs/06 第 4.7 节） ----------
+# ---------- M4：设置（契约见 docs/06 第 4.2.3 节） ----------
 
 
 class SectionStatusOut(BaseModel):

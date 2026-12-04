@@ -86,17 +86,19 @@ make seed-demo
 
 ```
 Vue 3 + Vite  →  FastAPI  →  PostgreSQL + pgvector
-                      ├─ ingest：解析 / OCR / 结构化 / 索引
-                      ├─ retrieve：SQL + 稀疏/稠密检索 + 重排
-                      ├─ qa：LangGraph 路由 / 生成 / 引用校验
-                      └─ worker：提醒 occurrence 轮询
+                      ├─ ingest：解析 / OCR / 结构化 / 索引（请求内同步）
+                      ├─ retrieve：SQL + 稠密/字面检索 + 重排
+                      ├─ qa：规则路由 / 生成 / 引用校验
+                      └─ schedule：提醒展开与 sweep（读写请求触发）
 ```
+
+worker、LangGraph 与六阶段异步流水线是目标设计，v1 尚未启用；目标与实装的逐条对照见 [docs/03-architecture.md](docs/03-architecture.md) 第 11 节。
 
 核心决策与代价见 [docs/03-architecture.md](docs/03-architecture.md)；数据模型与 API 见 [docs/06-data-model-and-api.md](docs/06-data-model-and-api.md)；检索、引用与拒答见 [docs/05-retrieval-and-qa.md](docs/05-retrieval-and-qa.md)。
 
 ## 项目状态
 
-**M0–M4 已交付**：前端骨架与初始化、成员档案与权限、PDF/图片导入与 OCR、指标结构化与趋势、带引用问答与多轮、提醒、owner 设置模型与检索参数。M4 的设置页支持保存即生效；嵌入模型更换后旧向量隔离并可重建索引。
+**M0–M5 已交付**：前端骨架与初始化、成员档案与权限、PDF/图片导入与 OCR、指标结构化与趋势、带引用问答与多轮、提醒、owner 设置模型与检索参数；M5 收紧了参考区间、拒答、审计与未确认引用，并把契约差异写回 docs/03–09。
 
 已知限制：
 
@@ -105,7 +107,7 @@ Vue 3 + Vite  →  FastAPI  →  PostgreSQL + pgvector
 - 目前以单家庭、本地部署为主；多家庭/机构版另议。
 - 本地开发需要 Node 20+、Python 3.12、Docker；Windows 建议用 Docker Compose。
 
-测试与验收见 [docs/10-implementation.md](docs/10-implementation.md)；50 条问答评测见 [docs/08-evaluation.md](docs/08-evaluation.md)。
+测试与验收见 [docs/10-implementation.md](docs/10-implementation.md)；50 条问答烟测与尚未启用的指标门禁见 [docs/08-evaluation.md](docs/08-evaluation.md)。
 
 ## 文档地图
 

@@ -136,3 +136,14 @@ def test_analyte_without_rows_is_no_answer(
     assert body["intent"] == "no_answer", body
     assert body["citations"] == []
     assert "尿酸" in body["answer"]
+
+
+def test_structured_answer_covers_all_matched_analytes(
+    owner_client: TestClient, uploaded_doc: dict, owner_member: str
+) -> None:
+    """命中 3 个指标时不能只答前 2 个（docs/05 第 3 节）。"""
+    body = _ask(owner_client, owner_member, "肌酐、总胆固醇、空腹血糖分别是多少？")
+    assert body["intent"] == "structured", body
+    for name in ("肌酐", "总胆固醇", "空腹血糖"):
+        assert name in body["answer"], body["answer"]
+    assert len(body["citations"]) >= 3

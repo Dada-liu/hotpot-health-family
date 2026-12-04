@@ -16,6 +16,7 @@ help:
 	@echo "make lint/typecheck/fmt"
 	@echo "make up/down     起停全栈（api + web + db）"
 	@echo "make eval-fast   50 条评测的快速子集（M1 起可用）"
+	@echo "make seed-dict   补齐内置指标词典（幂等，不覆盖已有项）"
 	@echo "make seed-demo   给当前家庭补齐五口之家的 demo 成员"
 
 venv:
@@ -74,8 +75,8 @@ logs:
 eval-fast:
 	cd $(BACKEND) && $(PY) -m pytest -q tests/integration/test_eval_m1.py
 
-seed-dict:
-	@echo "M1 起启用：载入指标词典与 pg_jieba 配置。"
+seed-dict: env
+	cd $(BACKEND) && $(PY) -c "from app.core.db import get_session_factory; from app.ingest.seed import seed_analytes; s = get_session_factory()(); print('analytes added:', seed_analytes(s)); s.close()"
 
 seed-demo:
 	$(PY) scripts/seed_demo.py

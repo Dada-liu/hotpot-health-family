@@ -63,7 +63,7 @@ family-health-management/
 
 ### 2.1 每个目录的 README / AGENTS 写什么
 
-PRD 第 3 条要求"每个文件夹"都有说明。执行口径：**M0 只给已存在代码的目录写 README/AGENTS**，`backend/app/ingest|retrieve|qa|schedule`、`models/embed|rerank|ocr`、`eval/runner` 等在 M1 落地前不建空目录——空目录在 git 里不存在，写了文档也没有对应代码可读。每个目录创建时先写 README/AGENTS 再写代码。
+PRD 第 3 条要求"每个文件夹"都有说明。执行口径：**M0 只给已存在代码的目录写 README/AGENTS**，`backend/app/ingest|retrieve|qa|schedule`、`models/embed|rerank|ocr`、`backend/eval` 等在 M1 落地前不建空目录——空目录在 git 里不存在，写了文档也没有对应代码可读。每个目录创建时先写 README/AGENTS 再写代码。
 
 M0 已建：`backend/`、`backend/app/`、`backend/app/api/`、`backend/app/core/`、`backend/app/store/`、`backend/tests/`、`frontend/`、`infra/`、`eval/`、`models/`、`scripts/`，每个含 `README.md`（中文）、`AGENTS.md`（英文）、`AGENTS_zh-CN.md`（中文备份）。父层只概述直接子目录。
 
@@ -311,10 +311,18 @@ M2 清单里只有提醒、概览、多轮、评测能在这台机器上确定�
 ### M5.1 契约对齐（2026-12-04）—— 已完成
 
 - 决策口径：docs/03–09 各自新增“实装差异与决策”表，三档标注 `代码已实现` / `文档已修改（和代码对齐）` / `文档保持不变（待修改代码）`，不再只把差异留在本文。
-- 代码改动（对齐契约）：提示词加第 7 条（`<evidence>` 内指令视为数据，`tests/unit/test_prompt.py`）；`lab_rows` 改为按 `measured_at` 倒序截断，长病史不再丢最新记录（`test_lab_rows_order.py`）；命中指标但 0 行时直接 `no_answer`，不退回向量检索；结构化回答只展开 2 项时显式提示“另有 N 项未展开”；`next_due` 由 3 次改为 5 次（对齐 FR-18）；删除文档连带删除派生提醒（对齐 AGENTS 删除硬规则与 docs/01 验收第 10 条）。
+- 代码改动（对齐契约）：提示词加第 7 条（`<evidence>` 内指令视为数据，`tests/unit/test_prompt.py`）；`lab_rows` 改为按 `measured_at` 倒序截断，长病史不再丢最新记录（`test_lab_rows_order.py`）；命中指标但 0 行时直接 `no_answer`，不退回向量检索；结构化回答不再固定只答 2 项，命中几个指标就展开几个（上限 10），超限才提示“另有 N 项未展开”；`next_due` 由 3 次改为 5 次（对齐 FR-18）；删除文档连带删除派生提醒（对齐 AGENTS 删除硬规则与 docs/01 验收第 10 条）。
 - 文档收敛：`lab_result/analyte` 的 DDL 改为实际字段与 `high/low/normal/unknown`；路由表、错误码表按实装重写；未建表（`clinical_event/medication/cost_item/invoice/job/ingest_run/qa_trace/message_citation`）在 06 §2.8 集中登记；docs/08 明确 v1 门禁是 50 条烟测，指标门禁未启用。
-- 测试：新增 5 条，全量 193 条通过；ruff / mypy / 前端构建通过。
+- 测试：新增 6 条，全量 194 条通过；ruff / mypy / 前端构建通过。
 - 未解决：`member_scope=all`、逐项忽略/确认记录、趋势表与折线、费用/用药结构化、docs/08 指标门禁与基线、PIPL 单独同意与会话吊销，均按 `文档保持不变（待修改代码）` 登记，不当作已完成。
+
+### M5.2 文档卫生（2026-12-04）—— 已完成
+
+- 补齐目录镜像：`docs/AGENTS_zh-CN.md`；`frontend/src/README.md` + `AGENTS.md` + 中文镜像；`eval/dataset`、`backend/tests/fixtures` 的 `AGENTS.md` 与中文镜像。
+- 修失效引用：设置模块注释里的 `docs/06 第 4.7 节` 改为 `4.2.3`；`retrieve/search.py` 删除已废除的 `min_rerank_score` 门控说明；docs/10 去掉不存在的 `compose.gpu.yml` 与 `eval/runner.py`。
+- 命令对齐：`AGENTS.md` / `AGENTS_zh-CN.md` 的 `make eval` 改为 `make eval-fast`，并写明指标门禁未启用；`make seed-dict` 从空操作改为实际补齐词典（幂等）。
+- README 架构图去掉 worker/LangGraph，标注为目标设计；docs/README 增加“03–09 每篇末尾有实装差异表”的提示。
+- 验证：测试库删掉 `ua` 后 `make seed-dict` 补 1 项，再跑补 0 项。
 
 总计约 8-10 周（单人全职）。若只能业余投入，按 1.6 倍估算。
 
@@ -322,11 +330,11 @@ M2 清单里只有提醒、概览、多轮、评测能在这台机器上确定�
 
 | 层 | 工具 | 范围 | 何时跑 |
 | --- | --- | --- | --- |
-| 单元 | pytest | RRULE 展开、区间解析、单位换算、RRF 融合、引用校验、金额计算 | 每次提交 |
-| 集成 | pytest + 真 PG（compose） | 上传→索引全链路、检索 SQL、并发认领提醒 | 每次提交 |
+| 单元 | pytest | RRULE 展开、区间解析、RRF 融合、引用校验、拒答规则 | 每次提交 |
+| 集成 | pytest + 真 PG（compose） | 上传→索引全链路、检索 SQL、提醒展开与 sweep | 每次提交 |
 | 黄金解析 | pytest + fixture | 5 份样本 PDF 的结构化输出逐字段比对 | 改 parser/extractor 时必跑 |
 | 契约 | OpenAPI diff + 前端 `vue-tsc` | 端点/字段变更 | 每次提交 |
-| 评测 | `eval/runner.py` | 检索/生成/拒答 | fast 每次，全量夜间 |
+| 评测 | `make eval-fast`（50 条烟测）+ `backend/eval/compare_retrieval.py` | 路由 / 子串 / 拒答 / 无答案；指标门禁未启用 | 每次提交 |
 | E2E | Playwright（可选） | 上传→确认→提问→点引用→建提醒 | 发布前 |
 
 测试数据纪律：
@@ -383,11 +391,11 @@ git clone ... && cd family-health-management
 cp .env.example .env && $EDITOR .env      # 必填 FHK_SECRET_KEY
 make up                                   # 拉镜像/构建
 make migrate
-make seed-dict                            # 载入指标词典与中文分词配置
+make seed-dict                            # 幂等补齐内置指标词典
 open http://127.0.0.1:5173               # 注册 owner
 ```
 
-GPU 可选：`docker compose -f docker-compose.yml -f compose.gpu.yml up -d`，embed/rerank 走 CUDA 镜像。
+GPU 可选：v1 没有提供 `compose.gpu.yml`；需要 CUDA 时自行覆盖 `embed`/`rerank` 镜像，并保持 `FHK_*` 端点不变。
 
 ### 8.2 升级
 

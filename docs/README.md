@@ -13,10 +13,12 @@
 | [05-retrieval-and-qa.md](05-retrieval-and-qa.md) | 意图分流、混合检索、重排、LangGraph 图、引用协议、拒答 | 契约 |
 | [06-data-model-and-api.md](06-data-model-and-api.md) | ER 图、DDL 要点、索引参数、REST/SSE 契约、错误码 | 契约 |
 | [07-scheduling.md](07-scheduling.md) | 提醒模型、RRULE 展开、轮询认领、幂等、agent 建议提醒 | 契约 |
-| [08-evaluation.md](08-evaluation.md) | 50 条评测集设计、指标定义、门禁阈值、报告格式 | 契约 |
+| [08-evaluation.md](08-evaluation.md) | 50 条评测集、指标定义、门禁阈值；v1 只有烟测，指标门禁未启用 | 契约 + 现状登记 |
 | [09-security-privacy.md](09-security-privacy.md) | 数据分级、PIPL 对应动作、权限、加密、审计、威胁模型 | 契约 |
 | [10-implementation.md](10-implementation.md) | 目录结构、依赖、里程碑、测试策略、CI、部署、风险 | 计划 |
 | [11-frontend-guidelines.md](11-frontend-guidelines.md) | 用户画像、同类产品调研、布局、token、组件、页面模式、交互、无障碍验收 | 契约 |
+
+说明：03–09 各篇末尾都有「实装差异与决策」表。正文写目标形态；当前代码做到哪一步、哪些还是目标，以那张表为准，不要只看正文引用里的 LangGraph、SSE、worker 等目标词。
 
 ## 产品与推广文档
 

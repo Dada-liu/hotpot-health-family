@@ -23,6 +23,7 @@ FLAG_TEXT = {
     "unknown": "没标注参考范围",
 }
 DISCLAIMER = "以上是档案原文与数值的整理，不构成医疗建议。"
+MAX_STRUCTURED_GROUPS = 10  # 单次结构化回答最多展开的指标数；超过则提示"另有 N 项"
 
 
 @dataclass
@@ -122,7 +123,8 @@ def _structured_answer(db: Session, rows: list[LabResult]) -> Answer:
         groups.setdefault(row.analyte_name, []).append(row)
 
     sentences: list[str] = []
-    for name, items in list(groups.items())[:2]:
+    shown = list(groups.items())[:MAX_STRUCTURED_GROUPS]
+    for name, items in shown:
         items.sort(key=lambda r: (r.measured_at is None, r.measured_at))
         earliest, latest = items[0], items[-1]
 
@@ -156,9 +158,10 @@ def _structured_answer(db: Session, rows: list[LabResult]) -> Answer:
 
     answer = "档案里的记录：" + "；".join(sentences) + "。"
     unconfirmed = _mark_unconfirmed(db, citations)
-    # 只展开前 2 个指标；其余必须显式告知，避免"只答两项"被误读成"只有两项"。
+    # 命中几个指标就展开几个（上限见 MAX_STRUCTURED_GROUPS）；超限必须显式告知，
+    # 避免"只答前 N 项"被误读成"只有这 N 项"。
     notes: list[str] = []
-    hidden = max(len(groups) - 2, 0)
+    hidden = max(len(groups) - len(shown), 0)
     if hidden:
         notes.append(f"另有 {hidden} 项指标未展开，可指定指标名再问。")
     if unconfirmed:

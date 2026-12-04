@@ -245,9 +245,9 @@ def hybrid_hits(
 ) -> RetrievalResult:
     """字面 + 向量双路召回，RRF 融合取前 limit。向量不可用退回纯字面并标降级。
 
-    "有没有答案"的门控不在本函数：重排可用时由 rerank_pass 的 min_rerank_score
-    决定（dense 独有候选可放行）；重排不可用时由调用方按字面命中过滤
-    （lexical 字段）。嵌入模型更换后、重建完成前，dense 只命中 model_rev 匹配
+    "有没有答案"的门控不在本函数：重排只负责排序截断（不做绝对分数门控），
+    是否足够由生成节点裁决（docs/05 第 6.2 节）；重排不可用时由调用方按字面命中
+    过滤（lexical 字段）。嵌入模型更换后、重建完成前，dense 只命中 model_rev 匹配
     的 chunk；若因此一路为空则标 embedding_stale 降级。
     """
     from app.settings.service import load_config

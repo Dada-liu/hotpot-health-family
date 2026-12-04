@@ -1,4 +1,4 @@
-"""设置 API：owner 查看/修改/测试当前家庭的模型与检索参数。契约见 docs/06 第 4.7 节。
+"""设置 API：owner 查看/修改/测试当前家庭的模型与检索参数。契约见 docs/06 第 4.2.3 节。
 
 安全边界：全部端点 require_owner；base_url 仅允许 loopback/私网（除非
 FHK_ALLOW_EXTERNAL=true）；连接失败不阻止保存，业务请求走既有降级路径。
