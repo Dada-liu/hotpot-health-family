@@ -358,31 +358,31 @@ M5 实装：只有第一条（JSON 结构化日志）落地；`ingest_run`、`qa
 
 ## 11. 实装差异与决策（M0–M5）
 
-决策口径，三选一，逐条落表，不允许"代码改了、文档不写"：
+处理口径，三选一，逐条落表，不允许"代码改了、文档不写"：
 
-- **实现**：本轮改代码对齐契约，契约不动。
-- **改文档·定稿**：v1 就以实装为准，契约收敛到实装形态。
-- **改文档·待实装**：契约保留为目标，实装缺口在此登记，写明触发条件或代价。
+- **代码已对齐**：这次直接改了代码，让实现符合原来的约定。
+- **文档已对齐**：这次改的是文档，把约定改成现在的实现。
+- **缺口已登记**：约定先留着，代码还没做；缺什么、为什么、什么时候补，都写在这里。
 
-| # | 契约条目 | 契约要求 | 实装 | 决策 |
+| # | 契约条目 | 契约要求 | 实装 | 怎么处理 |
 | --- | --- | --- | --- | --- |
-| A1 | ADR-02 异步任务 | `job` 表 + `FOR UPDATE SKIP LOCKED` 认领 | 无 `job` 表；上传请求内同步跑完 | 改文档·定稿。单家庭单进程够用；触发条件：多实例部署或导入并发 > 3 |
-| A2 | ADR-02 中文全文 | `tsvector` + `pg_jieba` | `pg_trgm` + `ILIKE` / `similarity()` | 改文档·定稿。官方 pgvector 镜像无 jieba，换镜像成本高于收益；见 06 §2.4 |
-| A3 | ADR-02 稀疏向量 | `sparsevec(250002)` 第三路召回 | 无稀疏列；dense + lexical 两路 RRF | 改文档·定稿。`qwen3-embedding` 不出稀疏向量；见 05 §10.3 |
-| A4 | ADR-03 双轨结构化 | `lab_result/clinical_event/medication/cost_item/invoice` | 只建 `lab_result` | 改文档·定稿（v1 只做体检/化验指标）。其余四表与抽取列待实装，触发条件：费用或用药类问题进评测集 |
-| A5 | ADR-04 四分类 | 轻量模型分类 + 槽位抽取，含 `out_of_scope` | 规则守卫（`qa/guard.py`）+ 指标词典命中走 SQL，否则混合检索；无槽位、无 `out_of_scope` | 改文档·定稿。风险：与档案无关的问题落到"没找到"而不是能力边界说明 |
-| A6 | ADR-05 解析器可插拔 | `Parser` 接口 + `pdf_text`/`paddleocr_vl`/`textin` | `pdf_text` + `rapidocr`，无抽象接口，换引擎要改 `ingest/pipeline.py` | 改文档·定稿。第三个解析器出现前不抽接口（AGENTS：第二个调用者才抽象） |
-| A7 | ADR-06 引用校验 | L1 存在性 + L2 定位 + L3 蕴含 | L1 + L2（`qa/generate.py`） | 改文档·待实装（L3 未做）。代价：引用"能定位"但不保证"能支持该句"；见 05 §7 |
-| A8 | ADR-07 提醒事实源 | 常驻 worker 每 30s 认领 occurrence | 三张表已建；sweep 在读写请求内触发 | 改文档·定稿。代价：无人访问不投递；见 07 §12 |
-| A9 | ADR-08 双进程 | 同镜像 `api` + `worker` | 单进程 API，无 worker | 改文档·定稿。所有长任务同步执行，25MB 上限内可接受 |
-| A10 | ADR-09 SSE | `text/event-stream` 五类事件 | 一次性 JSON | 改文档·定稿。前端无流式渲染；NFR-02 首字指标暂不可测 |
-| A11 | ADR-10 模型独立 | `embed`/`rerank`/`ocr`/`llm` 四个独立服务 | Ollama 承担 embed+llm；rerank 独立进程；OCR 在 API 进程内 | 改文档·定稿（部分）。embed 与 llm 共进程，模型切换要重启 Ollama |
-| A12 | §5.1 上传 | 202 + job + 六阶段状态机 | 201 + 同步 `uploaded→parsed→indexed` | 改文档·定稿。见 04 §12 |
-| A13 | §5.2 提问 | route/evidence/token/citation/done | 单次 JSON | 改文档·定稿。见 05 §13 |
-| A14 | §5.3 提醒 | worker 30s 轮询 | 请求触发 sweep | 改文档·定稿。见 07 §12 |
-| A15 | §6 部署 | 8 个服务 | compose 只有 db/api/web | 改文档·定稿。见 §6 末尾注 |
-| A16 | §7 性能预算 | 20 万 chunk、P95 8s 等 | 未压测；当前单家庭千级 chunk | 改文档·待实装。NFR-04 达标前不对外宣称这些数字 |
-| A17 | §9 可观测 | `ingest_run` + `qa_trace` + `/metrics` | 只有结构化日志与 `audit_log` | 改文档·待实装。没有候选分数，召回失败无法复盘 |
-| A18 | 模块表 | 未列 `settings` | 新增 `app/settings`（配置合并、健康检查、重建索引） | 改文档·定稿：补模块行与 `api / qa → settings → store` 依赖 |
+| A1 | ADR-02 异步任务 | `job` 表 + `FOR UPDATE SKIP LOCKED` 认领 | 无 `job` 表；上传请求内同步跑完 | 文档已对齐。单家庭单进程够用；触发条件：多实例部署或导入并发 > 3 |
+| A2 | ADR-02 中文全文 | `tsvector` + `pg_jieba` | `pg_trgm` + `ILIKE` / `similarity()` | 文档已对齐。官方 pgvector 镜像无 jieba，换镜像成本高于收益；见 06 §2.4 |
+| A3 | ADR-02 稀疏向量 | `sparsevec(250002)` 第三路召回 | 无稀疏列；dense + lexical 两路 RRF | 文档已对齐。`qwen3-embedding` 不出稀疏向量；见 05 §10.3 |
+| A4 | ADR-03 双轨结构化 | `lab_result/clinical_event/medication/cost_item/invoice` | 只建 `lab_result` | 文档已对齐（v1 只做体检/化验指标）。其余四表与抽取列还没做，触发条件：费用或用药类问题进评测集 |
+| A5 | ADR-04 四分类 | 轻量模型分类 + 槽位抽取，含 `out_of_scope` | 规则守卫（`qa/guard.py`）+ 指标词典命中走 SQL，否则混合检索；无槽位、无 `out_of_scope` | 文档已对齐。风险：与档案无关的问题落到"没找到"而不是能力边界说明 |
+| A6 | ADR-05 解析器可插拔 | `Parser` 接口 + `pdf_text`/`paddleocr_vl`/`textin` | `pdf_text` + `rapidocr`，无抽象接口，换引擎要改 `ingest/pipeline.py` | 文档已对齐。第三个解析器出现前不抽接口（AGENTS：第二个调用者才抽象） |
+| A7 | ADR-06 引用校验 | L1 存在性 + L2 定位 + L3 蕴含 | L1 + L2（`qa/generate.py`） | 缺口已登记（L3 未做）。代价：引用"能定位"但不保证"能支持该句"；见 05 §7 |
+| A8 | ADR-07 提醒事实源 | 常驻 worker 每 30s 认领 occurrence | 三张表已建；sweep 在读写请求内触发 | 文档已对齐。代价：无人访问不投递；见 07 §12 |
+| A9 | ADR-08 双进程 | 同镜像 `api` + `worker` | 单进程 API，无 worker | 文档已对齐。所有长任务同步执行，25MB 上限内可接受 |
+| A10 | ADR-09 SSE | `text/event-stream` 五类事件 | 一次性 JSON | 文档已对齐。前端无流式渲染；NFR-02 首字指标暂不可测 |
+| A11 | ADR-10 模型独立 | `embed`/`rerank`/`ocr`/`llm` 四个独立服务 | Ollama 承担 embed+llm；rerank 独立进程；OCR 在 API 进程内 | 文档已对齐（部分）。embed 与 llm 共进程，模型切换要重启 Ollama |
+| A12 | §5.1 上传 | 202 + job + 六阶段状态机 | 201 + 同步 `uploaded→parsed→indexed` | 文档已对齐。见 04 §12 |
+| A13 | §5.2 提问 | route/evidence/token/citation/done | 单次 JSON | 文档已对齐。见 05 §13 |
+| A14 | §5.3 提醒 | worker 30s 轮询 | 请求触发 sweep | 文档已对齐。见 07 §12 |
+| A15 | §6 部署 | 8 个服务 | compose 只有 db/api/web | 文档已对齐。见 §6 末尾注 |
+| A16 | §7 性能预算 | 20 万 chunk、P95 8s 等 | 未压测；当前单家庭千级 chunk | 缺口已登记。NFR-04 达标前不对外宣称这些数字 |
+| A17 | §9 可观测 | `ingest_run` + `qa_trace` + `/metrics` | 只有结构化日志与 `audit_log` | 缺口已登记。没有候选分数，召回失败无法复盘 |
+| A18 | 模块表 | 未列 `settings` | 新增 `app/settings`（配置合并、健康检查、重建索引） | 文档已对齐：补模块行与 `api / qa → settings → store` 依赖 |
 
 v1 实际建表清单与未建表见 [06-data-model-and-api.md](06-data-model-and-api.md) 第 2.8 节。

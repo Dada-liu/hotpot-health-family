@@ -256,7 +256,7 @@ M5 实装注记：词典中的 `ref_low/ref_high` 只作为展示/对照用的�
 
 * 趋势聚合时若同一指标存在两种 `unit_norm`，**分组展示**并提示，不强行合并。
 
-M5 实装：**没有单位换算**。`value_num` 与 `unit` 原样保存，`unit_norm` 列不存在；同一指标出现两种单位时，结构化回答只做同单位差值，跨单位不给差值（见 05 第 3 节）。上表与 `unit_norm` 是目标设计，待实装。
+M5 实装：**没有单位换算**。`value_num` 与 `unit` 原样保存，`unit_norm` 列不存在；同一指标出现两种单位时，结构化回答只做同单位差值，跨单位不给差值（见 05 第 3 节）。上表与 `unit_norm` 是目标设计，还没做。
 
 ### 6.4 其他结构化对象
 
@@ -412,26 +412,26 @@ M5 实装：第一条（真实样本召回/准确率）**未验收**——只有
 
 ## 12. 实装差异与决策（M1–M5）
 
-| # | 契约条目 | 契约要求 | 实装 | 决策 |
+| # | 契约条目 | 契约要求 | 实装 | 怎么处理 |
 | --- | --- | --- | --- | --- |
 | B1 | §2 输入上限 | ≤ 25MB、≤ 300 页 | 两项都校验（超页数 413） | 无差异（已对齐） |
-| B2 | §2 输入与批量 | 本文 ≤ 25MB；FR-02 目标 ≤ 50MB、多选、批量 ≤ 20 | 25MB、单文件 | 改文档·定稿：25MB 是更严限制（同步解析控内存），批量待实装 |
-| B3 | §3 状态机 | 六阶段 + confirmed/needs_review | `uploaded→parsed→indexed`（或 `needs_review`/`failed`） | 改文档·定稿。阶段边界合并，见 §3 注 |
-| B4 | §3 幂等 | 按 `document_id+stage+parser_version` 幂等 | 无 stage 记录；重复上传按 sha256 去重 | 改文档·待实装。重跑=重新导入 |
-| B5 | §4 分类 | 规则 + LLM；自动识别成员 | 纯规则；成员上传时手选 | 改文档·定稿。FR-03 的"自动识别成员"未做 |
-| B6 | §5.2 统一块 | 表格单元格级 bbox + reading_order | `block` 落库，但表格只有行级 bbox | 改文档·定稿（行级高亮）；单元格级待实装 |
-| B7 | §5.3 解析器 | `pdf_text` / `paddleocr_vl` / `textin` | `pdf_text` + `rapidocr` | 改文档·定稿。外部解析未做 |
-| B8 | §6.1 字段 | `raw_name/unit_raw/unit_norm/ref_raw/flag_source/row_no/block_id/chunk_id` | `analyte_name/value_text/unit/ref_low/ref_high/source_text/measured_at` | 改文档·定稿。字段以 06 §2.3 为准 |
-| B9 | §6.1 区间语法 | `<5.0`、`≤5.0`、负号、定性值 | 只支持闭区间 `a-b` | 改文档·定稿；其余语法待实装 |
-| B10 | §6.2 词典 | 200 项 + YAML + 候选/合并/模糊 | 20 项硬编码，精确别名 + 归一 | 改文档·定稿（v1 20 项）；200 项与候选流程待实装 |
-| B11 | §6.3 单位换算 | 6 组换算 + `unit_norm` | 不换算，原样保存 | 改文档·待实装。跨单位不合并、不算差值 |
-| B12 | §6.4 其他结构化 | 事件/用药/费用/发票 | 未抽取，表未建 | 改文档·待实装 |
-| B13 | §6.5 置信度 | high/medium/low | 全部 pending | 改文档·定稿。见 §6.5 注 |
-| B14 | §6.5 逐项确认 | 接受/修改/忽略 + 确认记录 | 逐行改值 + 整份确认；无忽略、无确认人/时间/原值 | 改文档·待实装。FR-04 部分满足 |
-| B15 | §7.1 分块 | 标题前缀、60 字重叠、按小节 parent | 单 parent、无前缀、无重叠 | 改文档·定稿。见 §7.1 注 |
-| B16 | §7.3 元数据 | `heading_path/block_ids/chunk_version` | `heading_path=[]`、无 `block_ids`、版本恒 1 | 改文档·定稿。见 §7.3 注 |
-| B17 | §8 嵌入 | bge-m3 dense + sparse + tsv | qwen3-embedding 0.6b dense | 改文档·定稿。见 06 §2.4 |
-| B18 | §9 质量门 | `ingest_run` 六项指标 | 未落库 | 改文档·待实装 |
-| B19 | §11 验收 | 3 类真实样本各 ≥5 份 | 合成 fixture | 改文档·待实装（验收未完成） |
+| B2 | §2 输入与批量 | 本文 ≤ 25MB；FR-02 目标 ≤ 50MB、多选、批量 ≤ 20 | 25MB、单文件 | 文档已对齐：25MB 是更严限制（同步解析控内存），批量还没做 |
+| B3 | §3 状态机 | 六阶段 + confirmed/needs_review | `uploaded→parsed→indexed`（或 `needs_review`/`failed`） | 文档已对齐。阶段边界合并，见 §3 注 |
+| B4 | §3 幂等 | 按 `document_id+stage+parser_version` 幂等 | 无 stage 记录；重复上传按 sha256 去重 | 缺口已登记。重跑=重新导入 |
+| B5 | §4 分类 | 规则 + LLM；自动识别成员 | 纯规则；成员上传时手选 | 文档已对齐。FR-03 的"自动识别成员"未做 |
+| B6 | §5.2 统一块 | 表格单元格级 bbox + reading_order | `block` 落库，但表格只有行级 bbox | 文档已对齐（行级高亮）；单元格级还没做 |
+| B7 | §5.3 解析器 | `pdf_text` / `paddleocr_vl` / `textin` | `pdf_text` + `rapidocr` | 文档已对齐。外部解析未做 |
+| B8 | §6.1 字段 | `raw_name/unit_raw/unit_norm/ref_raw/flag_source/row_no/block_id/chunk_id` | `analyte_name/value_text/unit/ref_low/ref_high/source_text/measured_at` | 文档已对齐。字段以 06 §2.3 为准 |
+| B9 | §6.1 区间语法 | `<5.0`、`≤5.0`、负号、定性值 | 只支持闭区间 `a-b` | 文档已对齐；其余语法还没做 |
+| B10 | §6.2 词典 | 200 项 + YAML + 候选/合并/模糊 | 20 项硬编码，精确别名 + 归一 | 文档已对齐（v1 20 项）；200 项与候选流程还没做 |
+| B11 | §6.3 单位换算 | 6 组换算 + `unit_norm` | 不换算，原样保存 | 缺口已登记。跨单位不合并、不算差值 |
+| B12 | §6.4 其他结构化 | 事件/用药/费用/发票 | 未抽取，表未建 | 缺口已登记 |
+| B13 | §6.5 置信度 | high/medium/low | 全部 pending | 文档已对齐。见 §6.5 注 |
+| B14 | §6.5 逐项确认 | 接受/修改/忽略 + 确认记录 | 逐行改值 + 整份确认；无忽略、无确认人/时间/原值 | 缺口已登记。FR-04 部分满足 |
+| B15 | §7.1 分块 | 标题前缀、60 字重叠、按小节 parent | 单 parent、无前缀、无重叠 | 文档已对齐。见 §7.1 注 |
+| B16 | §7.3 元数据 | `heading_path/block_ids/chunk_version` | `heading_path=[]`、无 `block_ids`、版本恒 1 | 文档已对齐。见 §7.3 注 |
+| B17 | §8 嵌入 | bge-m3 dense + sparse + tsv | qwen3-embedding 0.6b dense | 文档已对齐。见 06 §2.4 |
+| B18 | §9 质量门 | `ingest_run` 六项指标 | 未落库 | 缺口已登记 |
+| B19 | §11 验收 | 3 类真实样本各 ≥5 份 | 合成 fixture | 缺口已登记（验收未完成） |
 
 已按契约实现的硬约束（不属于差异，列在此便于核对）：缺区间 `flag=unknown`、缺单位 `unit=NULL`、原文 `↑/↓` 不派生 flag、`bbox` 行级可高亮、扫描件落 `needs_review/need_ocr`、重复 `sha256` 不新建文档。
