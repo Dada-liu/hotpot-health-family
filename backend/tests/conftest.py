@@ -83,7 +83,7 @@ def _clean_tables():
     try:
         session.execute(
             text(
-                "TRUNCATE TABLE app_user, member, household, audit_log "
+                "TRUNCATE TABLE job, qa_trace, app_user, member, household, audit_log "
                 "RESTART IDENTITY CASCADE"
             )
         )

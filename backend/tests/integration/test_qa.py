@@ -214,3 +214,22 @@ def test_self_scope_requires_member_id(owner_client: TestClient) -> None:
     response = owner_client.post("/api/qa/ask", json={"question": "肌酐是多少"})
     # 全局校验错误统一映射为 400 invalid_argument（见 core/errors.py）。
     assert response.status_code == 400
+
+
+def test_stream_answer_emits_sse_events(
+    owner_client: TestClient, uploaded_doc: dict, owner_member: str
+) -> None:
+    """SSE 契约：route → evidence → token → citation → done。"""
+    with owner_client.stream(
+        "POST",
+        "/api/qa/ask/stream",
+        json={"member_id": owner_member, "question": "肌酐是多少"},
+    ) as response:
+        assert response.status_code == 200, response.text
+        assert response.headers["content-type"].startswith("text/event-stream")
+        body = "".join(response.iter_text())
+
+    for event in ("route", "evidence", "token", "citation", "done"):
+        assert f"event: {event}" in body, body
+    assert "112" in body
+    assert '"result"' in body

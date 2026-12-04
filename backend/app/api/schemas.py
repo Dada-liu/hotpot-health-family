@@ -172,6 +172,7 @@ class DocumentUploadOut(BaseModel):
     status: DocStatus
     duplicate: bool
     document: DocumentOut
+    job_id: str | None = None
 
 
 class DocumentListOut(BaseModel):
@@ -440,3 +441,17 @@ class SettingsTestIn(BaseModel):
 
 class SettingsTestOut(BaseModel):
     results: dict[str, SectionStatusOut]
+
+
+class JobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    kind: str
+    status: str
+    attempts: int
+    max_attempts: int
+    error_code: str | None
+    document_id: str | None = None
+    created_at: datetime
+    updated_at: datetime

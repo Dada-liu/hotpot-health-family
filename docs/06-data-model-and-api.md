@@ -25,7 +25,7 @@ household 1─n job
 household 1─n audit_log
 ```
 
-上图是**目标模型**。v1 实际有 19 张表；`clinical_event/medication/cost_item/invoice/job/message_citation` 未建，清单与处理方式见第 2.8 节。
+上图是**目标模型**。v1 实际有 20 张表；`clinical_event/medication/cost_item/invoice/message_citation` 未建，清单与处理方式见第 2.8 节。
 
 设计取舍：
 
@@ -418,50 +418,58 @@ CREATE TABLE message_citation (
 CREATE TABLE job (
   id            text PRIMARY KEY,
   household_id  text NOT NULL,
-  type          text NOT NULL,                  -- ingest | reindex | purge | export
+  kind          text NOT NULL,                  -- 目前只有 ingest
+  dedupe_key    text,                           -- 同一 kind 下防重复入队
   payload       jsonb NOT NULL,
   status        text NOT NULL DEFAULT 'queued'
-                  CHECK (status IN ('queued','running','succeeded','failed','cancelled')),
+                  CHECK (status IN ('queued','running','succeeded','failed')),
   attempts      int NOT NULL DEFAULT 0,
+  max_attempts  int NOT NULL DEFAULT 3,
   run_after     timestamptz NOT NULL DEFAULT now(),
-  locked_by     text,
   locked_at     timestamptz,
-  last_error    text,
+  error_code    text,
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX job_ready ON job (status, run_after) WHERE status = 'queued';
+CREATE INDEX job_claim_idx ON job (status, run_after);
+CREATE UNIQUE INDEX job_active_uq ON job (kind, dedupe_key)
+  WHERE status IN ('queued','running') AND dedupe_key IS NOT NULL;
 
 CREATE TABLE ingest_run (
   id             text PRIMARY KEY,
   document_id    text NOT NULL,
-  document_version int NOT NULL,
+  household_id   text NOT NULL,
   parser         text,
-  stage_timings  jsonb NOT NULL,                -- {"parse_ms":..., "embed_ms":...}
-  row_count      int,
-  avg_conf       real,
-  pending_fields int,
+  parser_version text,
+  status         text NOT NULL,                 -- indexed / needs_review / failed
+  page_count     int,
+  char_count     int NOT NULL DEFAULT 0,
+  lab_rows       int NOT NULL DEFAULT 0,
+  avg_confidence real,
+  duration_ms    int NOT NULL DEFAULT 0,
+  error_code     text,
   created_at     timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX ingest_run_doc_idx ON ingest_run (document_id, created_at);
 
 CREATE TABLE qa_trace (
   id            text PRIMARY KEY,
-  conversation_id text NOT NULL,
-  message_id    text,
-  intent        text,
-  risk          text,
-  candidates    jsonb,                          -- [{chunk_id, score, source}] 不存正文
-  reranked      jsonb,
-  retries       int,
-  citation_stats jsonb,                         -- {kept, dropped_l1, dropped_l2}
-  degraded      boolean,
+  household_id  text NOT NULL,
+  user_id       text,
+  member_scope  text NOT NULL,                  -- 成员 id | 'all'
+  question      text NOT NULL,                  -- 30 天后清理
+  intent        text NOT NULL,
+  degraded      boolean NOT NULL DEFAULT false,
   latency_ms    int,
+  candidates    jsonb NOT NULL DEFAULT '[]',    -- [{chunk_id, score, source}] 不存正文
+  citations     jsonb NOT NULL DEFAULT '[]',    -- [{handle, kind, document_id, page_no}]
   created_at    timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX qa_trace_household_idx ON qa_trace (household_id, created_at);
 
 CREATE TABLE audit_log (
   id           bigserial PRIMARY KEY,
-  household_id text NOT NULL,
+  household_id text,
   actor_id     text,
   action       text NOT NULL,                   -- document.delete / member.export / settings.model.enable
   target_type  text,
@@ -493,18 +501,17 @@ CREATE TABLE app_setting (
 - 迁移：`0005_m4_app_setting`（upgrade 建表；downgrade 删表，无数据损失之外的状态）。
 - 不存明文密钥：第一版本地 Ollama 无 key；后续如需 `api_key`，必须用 `secret_key` 加密存储，GET 只返回 `has_key`。
 
-## 2.8 v1 实际表与未建表（迁移 0001–0008）
+## 2.8 v1 实际表与未建表（迁移 0001–0009）
 
-v1（M0–M5）实际建了 **19 张表**：
+v1（M0–M6）实际建了 **20 张表**：
 
-`household`、`app_user`、`member`、`document`、`document_page`、`block`、`chunk_parent`、`chunk`、`analyte`、`lab_result`、`reminder`、`occurrence`、`delivery`、`conversation`、`message`、`app_setting`、`audit_log`、`qa_trace`、`ingest_run`。
+`household`、`app_user`、`member`、`document`、`document_page`、`block`、`chunk_parent`、`chunk`、`analyte`、`lab_result`、`reminder`、`occurrence`、`delivery`、`conversation`、`message`、`app_setting`、`audit_log`、`qa_trace`、`ingest_run`、`job`。
 
 契约里出现、但**没有建**的表，以及怎么处理：
 
 | 未建表 | 影响 | 怎么处理 |
 | --- | --- | --- |
 | `clinical_event` / `medication` / `cost_item` / `invoice` | 就诊时间线、用药、费用、发票类问题无法结构化回答 | 文档保持不变（待修改代码）。触发条件：这些类别进评测集或用户明确要求 |
-| `job` | 无异步队列；上传同步执行，进程崩溃时该次导入失败需重传 | 文档已修改（和代码对齐）（单进程）。多实例或并发导入 > 3 时补 |
 | `message_citation` | 引用只随响应返回，不落库；刷新后无法回看某条答案的引用 | 文档保持不变（待修改代码）。当前 `message` 只存正文与 intent |
 
 `chunk` 的实际列也没有 `sparse` 与 `tsv`（见 2.4 的 M1.1 / M3 注记）；`chunk_parent` 与 `chunk` 的 `heading_path` 存在但恒为 `[]`。
@@ -543,7 +550,9 @@ v1（M0–M5）实际建了 **19 张表**：
 | DELETE | `/documents/{id}` | 软删除进回收站（7 天）+ 审计 |
 | POST | `/documents/{id}/restore` | 从回收站恢复 |
 | DELETE | `/documents/{id}/purge` | 彻底删除（仅回收站内文档） |
-| POST | `/qa/ask` | 一次性 JSON 问答（无 SSE）；`member_scope=self/all`，返回 `series` |
+| POST | `/qa/ask` | 一次性 JSON 问答；`member_scope=self/all`，返回 `series` |
+| POST | `/qa/ask/stream` | SSE 问答：route/evidence/token/citation/warning/done |
+| GET | `/jobs/{id}` | 异步任务状态（upload 在 worker 模式返回 202 + `job_id`） |
 | GET/POST | `/reminders` | 规则列表（含未来 5 次）/ 新建 |
 | PATCH/DELETE | `/reminders/{id}` | 改规则 / 删除 |
 | GET | `/notifications` | 已投递提醒流（`sent`/`missed`），触发 sweep |
@@ -584,7 +593,7 @@ M5 实装：没有 `Idempotency-Key` 头（去重只靠 `sha256`）；没有 `jo
 ### 4.3 问答
 
 ```http
-POST /api/qa/ask
+POST /api/qa/ask/stream
 Content-Type: application/json
 
 {"conversation_id": "cv_01H...", "member_id": "mem_01H...", "question": "我爸肌酐这三年怎么变的"}
@@ -607,7 +616,7 @@ event: done
 data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 ```
 
-M5 实装：**没有 SSE**，上例是目标契约。实际返回 `application/json`：
+M6 实装：`/api/qa/ask/stream` 按上例下发 SSE；`done` 事件额外带完整 `result`（AskOut），供前端补齐 `series`。一次性 JSON 仍由 `POST /api/qa/ask` 提供：
 
 ```json
 {
@@ -668,7 +677,7 @@ M5 实装：**没有 SSE**，上例是目标契约。实际返回 `application/j
 - 上传是**同步**的：`POST /api/documents` 落盘后当场跑解析，返回 201 时文档已经是 `indexed` 或 `needs_review`，没有异步 job 队列。大文件会让请求变慢（25MB 上限），换来的是前端不用轮询。
 - `GET /api/documents/{id}` 多返回 `pages: [{page_no, width_pt, height_pt}]`，供前端按比例叠 bbox。
 - 新增 `GET /api/documents/{id}/pages/{page_no}.png`：用 pymupdf 把该页渲染成 PNG（2x），缓存在 `data_dir/preview/`，走登录态鉴权。前端不解析 PDF，只显示图片 + 高亮框。
-- `POST /api/qa/ask` 返回一次性 JSON（字段见 `AskOut`），**没有 SSE**；`risk` 为 null 表示正常回答，拒答时 `citations` 必为空。
+- `POST /api/qa/ask` 返回一次性 JSON，`POST /api/qa/ask/stream` 返回 SSE；两者字段语义一致，`risk` 为 null 表示正常回答，拒答时 `citations` 必为空。SSE 的 `token` 是生成完成后分块，不是模型逐 token。
 - 说话人/多轮：请求体里只有 `member_id` + `question`，没有会话 id 与历史；多轮与指代在 M2。
 
 ### 4.2.2 M2 实装差异

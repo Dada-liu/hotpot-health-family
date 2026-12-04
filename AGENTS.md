@@ -35,7 +35,7 @@ If code and docs disagree, the documented contract is the target. Change the doc
 
 # Architecture invariants
 
-v1 (M0–M5) does not yet run a worker, the six-stage pipeline, LangGraph, or household-wide retrieval; the gap and its trigger conditions are recorded in `docs/03-architecture.md` §11. The rules below remain the target: new code must not widen the gap, and any contract change must update that table in the same commit.
+v1 (M0–M6) runs a worker, a LangGraph question pipeline, SSE streaming, and household-wide retrieval; the six-stage ingest pipeline and LangGraph checkpoints are still missing, with gaps recorded in `docs/03-architecture.md` §11. New code must not widen the gap, and any contract change must update that table in the same commit.
 
 - Dependency direction is one-way: `web -> api types`, `api -> services -> store`, `ingest -> store`, `qa -> retrieve -> store`, `worker -> schedule -> store`. No service imports the web layer; no store module imports a service.
 - PostgreSQL is the only stateful dependency. Vectors, full-text index, task queue rows, and LangGraph checkpoints all live in it. Do not add Redis, a message broker, or a second database without an ADR in `docs/03-architecture.md`.
@@ -74,7 +74,7 @@ v1 (M0–M5) does not yet run a worker, the six-stage pipeline, LangGraph, or ho
 
 - Run the narrowest relevant check first, then full gates: `make lint`, `make typecheck`, `make test`.
 - Every parser change needs a fixture document plus a golden structured-output test.
-- Every retrieval change needs the 50-case smoke suite (`make eval-fast`) plus the full test suite. Metric gates (Recall@10, MRR, faithfulness) are not yet runnable because `eval/dataset/qa_v0.jsonl` has no gold labels; do not quote them as measured. See `docs/08-evaluation.md` §12.
+- Every retrieval change needs `make eval --gate` and `make eval-compare BASE=eval/baseline/m6.json`; a gate drop greater than 0.02 must be explained or reverted. The corpus is 6 synthetic reports, so Recall/MRR only prove the pipeline is measurable; do not present them as real-world accuracy. See `docs/08-evaluation.md` §12.
 - Reminder logic is tested with a fake clock and explicit timezone (`Asia/Shanghai`), including DST-free but leap-year and month-end cases.
 - UI flows need loading, empty, error, and "no citation available" states.
 
@@ -92,7 +92,9 @@ make dev          # api (uvicorn --reload) + web (vite)
 make lint         # ruff + eslint
 make typecheck    # mypy + vue-tsc
 make test         # pytest + vitest
-make eval-fast    # 50-case smoke suite (pytest); metric gates are not implemented
+make eval         # Recall@10 / MRR@10 / refusal gate on the eval corpus
+make eval-compare BASE=eval/baseline/m6.json
+make eval-fast    # 50-case smoke suite (pytest)
 make up           # docker compose up -d
 make migrate      # alembic upgrade head
 make seed-dict    # idempotent analyte dictionary seed

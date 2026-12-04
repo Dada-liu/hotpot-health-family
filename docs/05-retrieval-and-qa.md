@@ -329,7 +329,7 @@ START ─────>│  guard   │ 急症/越界/范围外 → refuse → EN
                  └──────────────> extractive_fallback → END
 ```
 
-M5 实装：**没有 LangGraph**。`qa/service.py` 的 `ask()` 是一条线性函数调用：`guard.check` → 指标命中则 `lab_rows` + `_structured_answer` → 否则 `hybrid_hits` → `rerank_pass` → `generate_narrative` → 失败 `_template_narrative`。没有 `rewrite`、没有独立 `grade`、没有状态图与检查点。第 6.2 节的节点表是目标语义，不是当前执行结构。
+M6 实装：`qa/graph.py` 用 LangGraph 组了五节点状态图：`guard → route → retrieve → generate → finish`。`route` 命中指标走结构化 SQL，否则进 `retrieve`；`generate` 负责生成与模板兜底；`finish` 统一补 latency 与 trace。仍没有 `rewrite` 槽位改写、独立 `grade` 节点与检查点持久化；第 6.2 节的完整节点表只实现了主干。
 
 ### 6.2 节点职责
 
@@ -390,7 +390,7 @@ class QAState(TypedDict):
 | `done`     | `{message_id, latency_ms, degraded}` | 结束             |
 | `error`    | `{code, message}`                    | 失败             |
 
-M5 实装：没有 SSE。上表保留为目标契约；当前 `POST /qa/ask` 返回一次性 `AskOut`（`intent/answer/citations/note/context_note/risk/degraded`），前端没有 token 流式渲染与 `warning` 事件。`note` 承担了 `warning` 的一部分职责（降级、未确认）。
+M6 实装：`POST /qa/ask/stream` 已按上表下发 `route/evidence/token/citation/warning/done`；`done` 里附带完整 `result`，供前端在结束后一次性补齐 `series` 等字段。`token` 是生成完成后按 24 字分块，不是模型逐 token 输出；一次性 JSON 端点保留兼容。
 
 ## 7. 引用校验
 
@@ -607,12 +607,12 @@ M5 实装：第 1 条（50 条评测集 Recall@10 ≥ 0.85 等）**未验收**�
 | C6 | §4.4 父块展开 | 按 parent 合并 + 时间衰减 | 未实现，直接用 child | 文档保持不变（待修改代码） |
 | C7 | §5.1 证据包 | 6000 token、父块正文、截断策略 | 6 条 child，无父块与 token 预算 | 文档已修改（和代码对齐）。14B 本地模型按 6 条控延迟 |
 | C8 | §5.2 提示词 | 6 条 + 注入防护 | 6 条 + 第 7 条（本轮实现） | 代码已实现。`tests/unit/test_prompt.py` 覆盖 |
-| C9 | §6 LangGraph | 图 + 状态 + 检查点 | 线性函数调用 | 文档已修改（和代码对齐）。见 §6.1 注 |
-| C10 | §6.4 SSE | 五类事件 | 一次性 JSON | 文档已修改（和代码对齐）。见 §6.4 注 |
+| C9 | §6 LangGraph | 图 + 状态 + 检查点 | 五节点状态图（guard/route/retrieve/generate/finish）；无检查点、无 rewrite/grade | 部分代码已实现 |
+| C10 | §6.4 SSE | 五类事件 | `/qa/ask/stream` 下发 route/evidence/token/citation/warning/done；token 分块 | 代码已实现（非逐 token） |
 | C11 | §7 引用校验 | L1/L2/L3 | L1/L2 | 文档保持不变（待修改代码）（L3） |
 | C12 | §8.1 拒答话术 | `refusal.yaml` 冻结 | `qa/guard.py` 正则 + 模板 | 文档已修改（和代码对齐）。规则匹配，非语义分类 |
 | C13 | §8.2 未确认 | 正常回答 + 标注 | 三路径已实现 | 代码已实现（M5 安全项） |
 | C14 | §9 多轮 | 6 轮 + 摘要 + 指代消解 | 规则指代 + `context_note`；无摘要节点 | 文档已修改（和代码对齐）。见 §10.2 |
-| C15 | §11 验收 | Recall@10 / MRR / 引用精确率 | 未测量 | 文档保持不变（待修改代码）。见 docs/08 §12 |
+| C15 | §11 验收 | Recall@10 / MRR / 引用精确率 | 合成语料 50 题：Recall 1.0000、MRR 0.9625；引用精确率未测 | 部分代码已实现。见 docs/08 §12 |
 
 数据正确性修复（本轮实现）：`lab_rows` 改为按 `measured_at` 倒序截断再取，避免长病史把最新记录挤掉；结构化回答不再固定只答 2 项，命中几个指标就展开几个（上限 10），超限才提示"另有 N 项未展开"。

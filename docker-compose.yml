@@ -30,6 +30,7 @@ services:
       FHK_DATA_DIR: /data
       FHK_BIND: 0.0.0.0
       FHK_ALLOW_EXTERNAL: "false"
+      FHK_JOB_MODE: worker
     volumes:
       - ./data:/data
     depends_on:
@@ -43,6 +44,24 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+  worker:
+    build:
+      context: .
+      dockerfile: infra/docker/api.Dockerfile
+    environment:
+      FHK_ENV: prod
+      FHK_SECRET_KEY: ${FHK_SECRET_KEY:?请在 .env 中设置 FHK_SECRET_KEY}
+      FHK_DB_URL: postgresql+psycopg://fhk:fhk@db:5432/fhk
+      FHK_DATA_DIR: /data
+      FHK_JOB_MODE: worker
+      FHK_ALLOW_EXTERNAL: "false"
+    volumes:
+      - ./data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+    command: python -m app.jobs.worker
 
   web:
     build:

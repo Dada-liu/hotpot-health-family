@@ -217,7 +217,7 @@ RETURNING o.id, o.reminder_id, o.due_at;
 | --- | --- | --- |
 | RRULE 存 RFC5545 + 独立 `timezone` | 完成 | 用 `dateutil.rrule` 解析；拒绝无 `COUNT/UNTIL` 的无限规则，`INTERVAL` 限 1–365，同一天 >4 次拒绝 |
 | 展开窗口 `now-1d ~ now+60d`，幂等 | 完成 | `UNIQUE(reminder_id,due_at)` + 先查已有再插；单次最多补 400 条 |
-| 常驻调度 / 认领 `FOR UPDATE SKIP LOCKED` | 未做 | 改为"读写接口触发 sweep"：`GET /notifications` 等入口先展开、再把 `due_at <= now` 的 pending 认领为 `sent` 并写 `delivery`。单机单用户场景够用，多实例并发下靠唯一约束兜底 |
+| 常驻调度 / 认领 `FOR UPDATE SKIP LOCKED` | 完成（M6） | `app/jobs/worker.py` 每 30s 对全部家庭 sweep；读写接口仍保留一次 sweep 兜底。调度仍不是每 30s 精确认领 occurrence，而是"展开 + 标 sent"一体，够单机使用 |
 | 到期 6h 未处理 → missed | 完成 | sweep 里先标 `missed`，列表显示"已错过"，不做汇总卡片 |
 | 静默 22:30–07:00 | 未做 | 站内铃铛没有独立推送通道，静默等于漏看；等 Web Push 再启用 |
 | 完成 / 跳过 / 顺延 ≤3 次 | 部分 | 三个动作都实现；顺延没有次数上限（`occurrence` 无 `snooze_count`），先不拦 |
@@ -244,4 +244,4 @@ M5 删除语义修正（决策：代码已实现）：原实现依赖 `ON DELETE
 - agent 从出院小结抽出复查建议，未确认前 `/occurrences` 为空；确认后按时出现。
 - 静默时段内的非关键提醒顺延到 07:00，用药关键提醒按时送达。
 
-M5 验收状态：第 1 条已满足（`next_due` 5 次）；第 2 条只能验"重启 api 不重复投递"，没有 worker；第 3 条（agent 建议）未实装，`/reminders/suggestions` 与 `proposed` 流程都不存在；第 4 条（静默时段）未实装。见第 12 节。
+M6 验收状态：第 1 条已满足（`next_due` 5 次）；第 2 条有 worker，可验"重启 api 与 worker 各一次，不重复投递"；第 3 条（agent 建议）未实装，`/reminders/suggestions` 与 `proposed` 流程都不存在；第 4 条（静默时段）未实装。见第 12 节。

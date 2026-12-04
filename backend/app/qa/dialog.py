@@ -88,15 +88,15 @@ def resolve(db: Session, conversation: Conversation, question: str) -> Resolutio
     return Resolution(question=question)
 
 
-def record(db: Session, conversation: Conversation, role: str, content: str, **extra) -> None:
-    db.add(
-        Message(
-            id=new_id("msg"),
-            conversation_id=conversation.id,
-            role=role,
-            content_md=content,
-            **extra,
-        )
+def record(db: Session, conversation: Conversation, role: str, content: str, **extra) -> Message:
+    message = Message(
+        id=new_id("msg"),
+        conversation_id=conversation.id,
+        role=role,
+        content_md=content,
+        **extra,
     )
+    db.add(message)
     conversation.last_active = datetime.now(UTC)
     db.commit()
+    return message

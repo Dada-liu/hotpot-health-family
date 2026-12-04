@@ -1,22 +1,30 @@
-"""问答接口。一次性返回 JSON；支持单个成员或全家范围，落 qa_trace 便于复盘。"""
+"""问答接口：一次性 JSON + SSE 流式。
+
+SSE 事件契约见 docs/05 第 6.4 节；生成仍是一次完成，token 按 24 字分块下发。
+"""
 
 from __future__ import annotations
 
+import json
+import logging
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import current_user, get_accessible_member
 from app.api.schemas import AskIn, AskOut, CitationOut
 from app.core.audit import record
-from app.core.db import get_session
+from app.core.db import get_session, get_session_factory
 from app.core.errors import AppError
 from app.core.ids import new_id
 from app.qa import dialog
-from app.qa.service import ask
-from app.store.models import AppUser, Member, QaTrace
+from app.qa.service import Answer, ask
+from app.store.models import AppUser, Conversation, Member, QaTrace
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/qa", tags=["qa"])
 
@@ -38,13 +46,11 @@ def _scope_members(db: Session, user: AppUser, payload: AskIn) -> list[Member]:
     return [get_accessible_member(payload.member_id, db, user)]
 
 
-@router.post("/ask", response_model=AskOut)
-def ask_question(
+def _prepare(
     payload: AskIn,
-    request: Request,
-    db: Session = Depends(get_session),
-    user: AppUser = Depends(current_user),
-) -> AskOut:
+    db: Session,
+    user: AppUser,
+) -> tuple[list[Member], Conversation, str, str | None, str | None]:
     members = _scope_members(db, user, payload)
     primary = members[0]
     scope_key = "all" if payload.member_scope == "all" else primary.id
@@ -55,29 +61,30 @@ def ask_question(
         conversation = dialog.start_conversation(
             db, user.household_id, user.id, scope_key, payload.question
         )
-
     resolved = dialog.resolve(db, conversation, payload.question)
-    answer = ask(
-        db,
-        primary,
-        resolved.question,
-        members=members,
-        member_scope=payload.member_scope,
-    )
+    dialog.record(db, conversation, "user", payload.question)
+    return members, conversation, scope_key, resolved.question, resolved.context_note
 
-    dialog.record(
+
+def _persist(
+    db: Session,
+    *,
+    user: AppUser,
+    conversation: Conversation,
+    question: str,
+    answer: Answer,
+    scope_key: str,
+    request: Request | None,
+    transport: str,
+) -> str:
+    message = dialog.record(
         db,
         conversation,
-        "user",
-        payload.question,
+        "assistant",
+        answer.answer,
         intent=answer.intent,
         degraded=answer.degraded,
-        latency_ms=answer.latency_ms,
     )
-    dialog.record(
-        db, conversation, "assistant", answer.answer, intent=answer.intent, degraded=answer.degraded
-    )
-
     db.execute(
         delete(QaTrace).where(
             QaTrace.household_id == user.household_id,
@@ -90,7 +97,7 @@ def ask_question(
             household_id=user.household_id,
             user_id=user.id,
             member_scope=scope_key,
-            question=payload.question,
+            question=question,
             intent=answer.intent,
             degraded=answer.degraded,
             latency_ms=answer.latency_ms,
@@ -118,11 +125,21 @@ def ask_question(
             "member_scope": scope_key,
             "intent": answer.intent,
             "risk": answer.risk,
+            "transport": transport,
         },
         request=request,
     )
     db.commit()
+    return message.id
 
+
+def _ask_out(
+    answer: Answer,
+    *,
+    conversation_id: str,
+    context_note: str | None,
+    scope: str,
+) -> AskOut:
     return AskOut(
         intent=answer.intent,
         answer=answer.answer,
@@ -144,8 +161,130 @@ def ask_question(
         note=answer.note,
         degraded=answer.degraded,
         latency_ms=answer.latency_ms,
-        conversation_id=conversation.id,
-        context_note=resolved.context_note,
-        member_scope="all" if payload.member_scope == "all" else "self",
+        conversation_id=conversation_id,
+        context_note=context_note,
+        member_scope="all" if scope == "all" else "self",
         series=answer.series,
+    )
+
+
+@router.post("/ask", response_model=AskOut)
+def ask_question(
+    payload: AskIn,
+    request: Request,
+    db: Session = Depends(get_session),
+    user: AppUser = Depends(current_user),
+) -> AskOut:
+    members, conversation, scope_key, resolved, context_note = _prepare(payload, db, user)
+    answer = ask(
+        db,
+        members[0],
+        resolved or payload.question,
+        members=members,
+        member_scope=payload.member_scope,
+    )
+    _persist(
+        db,
+        user=user,
+        conversation=conversation,
+        question=payload.question,
+        answer=answer,
+        scope_key=scope_key,
+        request=request,
+        transport="json",
+    )
+    return _ask_out(
+        answer,
+        conversation_id=conversation.id,
+        context_note=context_note,
+        scope=payload.member_scope,
+    )
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+
+
+@router.post("/ask/stream")
+def ask_stream(
+    payload: AskIn,
+    request: Request,
+    db: Session = Depends(get_session),
+    user: AppUser = Depends(current_user),
+) -> StreamingResponse:
+    members, conversation, scope_key, resolved, _context_note = _prepare(payload, db, user)
+    conversation_id = conversation.id
+    user_id = user.id
+    question = resolved or payload.question
+    original_question = payload.question
+    member_scope = payload.member_scope
+
+    def event_stream():
+        from app.qa.graph import stream_ask
+
+        session = get_session_factory()()
+        try:
+            conv = session.get(Conversation, conversation_id)
+            actor = session.get(AppUser, user_id)
+            if conv is None or actor is None:
+                yield _sse("error", {"code": "not_found", "message": "对话不存在"})
+                return
+            final: Answer | None = None
+            for event, data in stream_ask(
+                session,
+                members[0],
+                question,
+                members=members,
+                member_scope=member_scope,
+            ):
+                if event == "result":
+                    final = data
+                    continue
+                if event == "done":
+                    continue
+                yield _sse(event, data)
+            if final is None:
+                yield _sse("error", {"code": "empty_answer", "message": "没有生成回答"})
+                return
+            message_id = _persist(
+                session,
+                user=actor,
+                conversation=conv,
+                question=original_question,
+                answer=final,
+                scope_key=scope_key,
+                request=None,
+                transport="sse",
+            )
+            result = _ask_out(
+                final,
+                conversation_id=conversation_id,
+                context_note=_context_note,
+                scope=member_scope,
+            )
+            yield _sse(
+                "done",
+                {
+                    "message_id": message_id,
+                    "intent": final.intent,
+                    "latency_ms": final.latency_ms,
+                    "degraded": final.degraded,
+                    "result": result.model_dump(mode="json"),
+                },
+            )
+        except Exception:  # noqa: BLE001 — 流已开始，只能发 error 事件
+            session.rollback()
+            logger.exception("stream answer failed")
+            yield _sse("error", {"code": "internal_error", "message": "回答生成失败，请重试"})
+        finally:
+            session.close()
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
     )

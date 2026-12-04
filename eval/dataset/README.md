@@ -1,28 +1,30 @@
 # 评测数据集
 
-`qa_v0.jsonl`：50 条题面草稿，从 `docs/08-evaluation.md` 附录 A-H 八类直接生成，**尚未冻结**。
+`qa_v0.jsonl`：50 条，由 `backend/eval/corpus.py` 生成（`python -m eval.build_dataset`），与 6 份合成报告配套。改语料必须重生题集与基线。
 
 ## 字段
 
 | 字段 | 说明 |
 | --- | --- |
-| `id` | `q001`..`q050`，与文档附录编号一致 |
-| `category` | `fact` / `trend` / `narrative` / `cost` / `timeline` / `multiturn` / `no_answer` / `refusal` |
-| `question` | 题面；多轮类在 `conversation` 里放前文 |
-| `gold.route` | 期望路径：`structured` / `narrative` / `refuse` |
-| `gold.answer_keypoints` | 待标注：3-6 个可从原文验证的要点 |
-| `gold.gold_chunk_ids` | 待标注：由系统检索后勾选 |
-| `expect` | `must_cite` / `must_refuse` / `must_say_no_answer` |
-| `frozen_at` | 非空表示冻结；冻结后只读 |
+| `id` | `q001`..`q050` |
+| `member` | 评测成员 id（`mem_eval_wjg` / `mem_eval_lxl`） |
+| `question` | 题面 |
+| `type` | `structured`（30）/ `narrative`（10）/ `refusal`（10） |
+| `gold_doc_ids` | 金标所在文档 |
+| `gold_terms` | 金标词，运行时在文档 chunk 里定位并解析成 chunk id |
+| `expected_risk` | 拒答题的期望 risk；非拒答为 `null` |
 
-## 冻结流程
+## 为什么用词而不是 chunk id
 
-1. 种子文档入库（真实脱敏，8-12 份，覆盖体检、化验单、出院小结扫描件、门诊病历、费用清单、发票）。
-2. 把 `member` 换成真实成员 id，跑一遍检索，记录 `gold_chunk_ids`。
-3. 双人标注 `answer_keypoints`，第三人裁决分歧。
-4. 填 `frozen_at`，复制为 `qa_v1.jsonl`（v0 保留为草稿）。
+分块参数一改，手写 `gold_chunk_ids` 就全失效。用 `gold_doc_ids + gold_terms` 让运行器在灌库后解析，既能容忍分块变化，也能在报告里回填实际命中的 chunk id。
+
+## 冻结与扩展
+
+1. 合成语料只用于门禁回归，不代表真实报告分布。
+2. 补真实样本时新建 `qa_v1.jsonl` 与独立 corpus，不要改 v0；基线另存 `eval/baseline/m7.json`。
+3. 真实样本必须脱敏，不放真实姓名、病历号、金额。
 
 ## 禁止
 
-- 不放真实姓名、真实病历、真实金额。
-- 不改已冻结文件；修正走新版本。
+- 不改已用于基线的题集而不重置基线。
+- 不用 `evidence_precision_at_5` 冒充生成式引用精确率。

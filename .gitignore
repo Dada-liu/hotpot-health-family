@@ -10,7 +10,7 @@ data/
 .env
 .DS_Store
 *.log
-eval/reports/*.json
+eval/reports/*
 !eval/reports/.gitkeep
 
 .workbuddy/

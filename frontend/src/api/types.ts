@@ -112,6 +112,19 @@ export interface DocumentUploadResult {
   status: DocStatus;
   duplicate: boolean;
   document: DocumentSummary;
+  job_id?: string | null;
+}
+
+export interface JobStatus {
+  id: string;
+  kind: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  attempts: number;
+  max_attempts: number;
+  error_code: string | null;
+  document_id: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface DocumentList {

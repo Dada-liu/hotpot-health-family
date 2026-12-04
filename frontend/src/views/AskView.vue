@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { ApiError, request } from "@/api/client";
-import { askQuestion } from "@/api/qa";
+import { askQuestion, askQuestionStream } from "@/api/qa";
 import type { AskAnswer, Citation, Member } from "@/api/types";
 import EmptyState from "@/components/EmptyState.vue";
 import SkeletonLine from "@/components/skeletons/SkeletonLine.vue";
@@ -20,6 +20,7 @@ const question = ref("");
 const asking = ref(false);
 const askError = ref("");
 const answer = ref<AskAnswer | null>(null);
+const partial = ref<AskAnswer | null>(null);
 const activeHandle = ref<string | null>(null);
 const conversationId = ref<string | null>(null);
 
@@ -46,7 +47,7 @@ const segments = computed<Segment[]>(() => {
   return list;
 });
 
-const citations = computed(() => answer.value?.citations ?? []);
+const citations = computed(() => answer.value?.citations ?? partial.value?.citations ?? []);
 const isRefusal = computed(() => Boolean(answer.value?.risk && answer.value.risk !== "none"));
 const isEmergency = computed(() => answer.value?.risk === "emergency");
 const isNoAnswer = computed(() => answer.value?.intent === "no_answer");
@@ -81,9 +82,43 @@ function switchAll() {
 
 function resetThread() {
   answer.value = null;
+  partial.value = null;
   askError.value = "";
   activeHandle.value = null;
   conversationId.value = null;
+}
+
+function ensurePartial(): AskAnswer {
+  if (!partial.value) {
+    partial.value = {
+      intent: "",
+      answer: "",
+      citations: [],
+      risk: null,
+      note: null,
+      degraded: false,
+      latency_ms: 0,
+      conversation_id: null,
+      context_note: null,
+      member_scope: scope.value,
+      series: [],
+    };
+  }
+  return partial.value as AskAnswer;
+}
+
+function asCitation(raw: Record<string, unknown>): Citation {
+  return {
+    handle: String(raw.h ?? ""),
+    kind: (raw.kind as Citation["kind"]) ?? "chunk",
+    document_id: String(raw.document_id ?? ""),
+    page_no: (raw.page_no as number | null) ?? null,
+    bbox: (raw.bbox as number[] | null) ?? null,
+    title: String(raw.title ?? "档案文档"),
+    snippet: String(raw.snippet ?? ""),
+    unconfirmed: Boolean(raw.unconfirmed),
+    member_name: (raw.member_name as string | null) ?? null,
+  };
 }
 
 function startOver() {
@@ -101,15 +136,43 @@ async function submit() {
   asking.value = true;
   askError.value = "";
   activeHandle.value = null;
+  answer.value = null;
+  partial.value = null;
+  let streamError = "";
+  const options = {
+    memberId: scope.value === "all" ? null : memberId.value,
+    scope: scope.value,
+    conversationId: conversationId.value,
+  };
   try {
-    answer.value = await askQuestion(text, {
-      memberId: scope.value === "all" ? null : memberId.value,
-      scope: scope.value,
-      conversationId: conversationId.value,
+    await askQuestionStream(text, options, (event, raw) => {
+      const data = raw as Record<string, unknown>;
+      if (event === "route") {
+        ensurePartial().intent = String(data.intent ?? "");
+      } else if (event === "evidence") {
+        const handles = (data.handles as Record<string, unknown>[] | undefined) ?? [];
+        ensurePartial().citations = handles.map(asCitation);
+      } else if (event === "token") {
+        ensurePartial().answer += String(data.text ?? "");
+      } else if (event === "warning") {
+        ensurePartial().note = String(data.message ?? "");
+      } else if (event === "error") {
+        streamError = String(data.message ?? "回答生成失败");
+      } else if (event === "done" && data.result) {
+        answer.value = data.result as AskAnswer;
+        conversationId.value = answer.value.conversation_id;
+        partial.value = null;
+      }
     });
-    conversationId.value = answer.value.conversation_id;
+    if (streamError) throw new ApiError("stream_failed", streamError, 500);
+    if (!answer.value && !partial.value) {
+      answer.value = await askQuestion(text, options);
+      conversationId.value = answer.value.conversation_id;
+      partial.value = null;
+    }
   } catch (err) {
     answer.value = null;
+    partial.value = null;
     askError.value =
       err instanceof ApiError ? err.message : "提问失败，检查网络后再试一次";
   } finally {
@@ -246,13 +309,23 @@ onMounted(loadMembers);
           <div class="alert__body">{{ askError }}</div>
         </div>
 
-        <div v-if="asking" class="card answer-card ask-loading-card skeleton-root" aria-busy="true">
+        <div
+          v-if="asking && !partial"
+          class="card answer-card ask-loading-card skeleton-root"
+          aria-busy="true"
+        >
           <span class="visually-hidden">正在翻档案与原文…</span>
           <SkeletonLine width="64px" />
           <SkeletonLine width="92%" :height="16" />
           <SkeletonLine width="78%" :height="16" />
           <SkeletonLine width="40%" />
         </div>
+
+        <article v-else-if="partial" class="card answer-card" aria-live="polite">
+          <p class="answer-label">正在回答…</p>
+          <p class="answer-text">{{ partial.answer }}</p>
+          <p v-if="partial.note" class="answer-note">{{ partial.note }}</p>
+        </article>
 
         <article v-else-if="answer" class="card answer-card">
           <div v-if="isEmergency" class="alert alert--danger alert--spaced" role="alert">

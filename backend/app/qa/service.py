@@ -4,17 +4,13 @@ from __future__ import annotations
 
 import logging
 import re
-import time
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.ingest.analyte import AnalyteDict
 from app.qa import guard
-from app.qa.generate import generate_narrative
-from app.retrieve.search import ChunkHit, doc_label, hybrid_hits, lab_rows, rerank_pass
-from app.settings.service import load_config
+from app.retrieve.search import ChunkHit, doc_label
 from app.store.models import Document, LabResult, Member
 
 logger = logging.getLogger(__name__)
@@ -332,141 +328,16 @@ def ask(
     members: list[Member] | None = None,
     member_scope: str = "self",
 ) -> Answer:
-    """members 为空时只查 member；传入多个成员即为全家范围。"""
-    started = time.perf_counter()
-    question = question.strip()
-    scope_members = members or [member]
-    member_ids = [item.id for item in scope_members]
-    member_names = {item.id: item.name for item in scope_members}
-    scope = "all" if member_scope == "all" else "self"
+    """问答入口；实际编排在 `app/qa/graph.py` 的 LangGraph 状态图里。"""
+    from app.qa.graph import run_ask
 
-    blocked = guard.check(question)
-    if blocked is not None:
-        answer = _refusal(blocked, question)
-        answer.member_scope = scope
-        answer.latency_ms = int((time.perf_counter() - started) * 1000)
-        return answer
-
-    dictionary = AnalyteDict.load(db)
-    analytes = dictionary.find_question_analytes(question)
-    if analytes:
-        rows = lab_rows(
-            db,
-            member.household_id,
-            None,
-            [item.id for item in analytes],
-            member_ids=member_ids,
-        )
-        if rows:
-            answer = _structured_answer(db, rows, member_names, scope=scope)
-            answer.latency_ms = int((time.perf_counter() - started) * 1000)
-            return answer
-        # 问到具体指标却没有结构化记录：按 docs/05 第 3 节直接说"没找到"，
-        # 不退回向量检索，避免用相关叙述冒充数字。
-        names = "、".join(item.name_cn for item in analytes)
-        answer = Answer(
-            intent="no_answer",
-            answer=f"档案里没有找到「{names}」的指标记录。可以先补充上传对应的化验单，再问一次。",
-            degraded=False,
-            member_scope=scope,
-        )
-        answer.latency_ms = int((time.perf_counter() - started) * 1000)
-        return answer
-
-    cfg = load_config(db, member.household_id)
-    result = hybrid_hits(
+    return run_ask(
         db,
-        member.household_id,
-        None,
+        member,
         question,
-        config=cfg,
-        member_ids=member_ids,
+        members=members,
+        member_scope=member_scope,
     )
-    candidates = result.hits
-    if cfg.values.rerank.enabled:
-        reranked = rerank_pass(
-            candidates,
-            question,
-            config=cfg,
-            top_n=cfg.values.rerank.top_n,
-            candidate_k=cfg.values.rerank.candidate_k,
-        )
-        if reranked is not None:
-            candidates = reranked
-            result.used_rerank = True
-        else:
-            result.degradations.append("rerank")
-    if result.used_rerank:
-        hits = candidates  # 重排只排序截断，不做绝对分数门控
-    else:
-        lexical_ids = {hit.chunk.id for hit in result.lexical}
-        hits = [hit for hit in candidates if hit.chunk.id in lexical_ids]
-    hits = hits[: cfg.values.retrieval.final_k]
-
-    # 检索后二次校验成员范围：即使 SQL 过滤写错或未来加了缓存，串号也不会进答案。
-    allowed = set(member_ids)
-    checked = [hit for hit in hits if hit.chunk.member_id in allowed]
-    if len(checked) != len(hits):
-        logger.warning("dropped %d chunks outside member scope", len(hits) - len(checked))
-    hits = checked
-
-    if not hits:
-        answer = Answer(
-            intent="no_answer",
-            answer="档案里没有找到相关资料。可以先导入对应的体检报告或化验单，再问一次。",
-            note=_note(result.degradations),
-            degraded=bool(result.degradations),
-            member_scope=scope,
-            trace=_trace([], result.degradations, result.used_rerank),
-        )
-        answer.latency_ms = int((time.perf_counter() - started) * 1000)
-        return answer
-
-    degradations = list(result.degradations)
-    generated = generate_narrative(db, question, hits, config=cfg)
-    if generated is not None and not generated.sufficient:
-        # 生成节点裁决证据不足（grade 语义）：确定性"没找到"话术，不用模型措辞
-        answer = Answer(
-            intent="no_answer",
-            answer="档案里没有找到相关资料。可以先导入对应的体检报告或化验单，再问一次。",
-            note=_note(degradations),
-            degraded=bool(degradations),
-            member_scope=scope,
-        )
-    elif generated is not None:
-        cache: dict[str, str] = {}
-        citations = [
-            Citation(
-                handle=item.handle,
-                kind="chunk",
-                document_id=item.document_id,
-                page_no=item.page_no,
-                bbox=item.bbox,
-                title=_doc_title(db, item.document_id, cache),
-                snippet=item.snippet,
-                member_name=None,
-            )
-            for item in generated.citations
-        ]
-        _fill_member_names(db, citations, member_names)
-        unconfirmed = _mark_unconfirmed(db, citations)
-        answer = Answer(
-            intent="narrative",
-            answer=generated.answer_md + DISCLAIMER,
-            citations=citations,
-            note=_note(degradations, unconfirmed),
-            degraded=bool(degradations),
-            member_scope=scope,
-        )
-    else:
-        degradations.append("llm")
-        answer = _template_narrative(db, hits, member_names, scope)
-        unconfirmed = _mark_unconfirmed(db, answer.citations)
-        answer.note = _note(degradations, unconfirmed)
-    answer.trace = _trace(hits, degradations, result.used_rerank)
-    answer.latency_ms = int((time.perf_counter() - started) * 1000)
-    return answer
-
 
 def _fill_member_names(
     db: Session, citations: list[Citation], member_names: dict[str, str]

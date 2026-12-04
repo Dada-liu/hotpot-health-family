@@ -11,6 +11,7 @@ help:
 	@echo "make db-up       仅启动 PostgreSQL（127.0.0.1:55432）"
 	@echo "make migrate     执行 Alembic 迁移"
 	@echo "make dev         启动 API（:8000，热重载）"
+	@echo "make worker      启动任务 worker（异步解析 / 提醒巡检）"
 	@echo "make rerank      启动重排服务（:8082，M3，权重只在本进程加载）"
 	@echo "make test        运行全部测试（无数据库时集成测试自动跳过）"
 	@echo "make lint/typecheck/fmt"
@@ -30,6 +31,9 @@ env:
 
 dev: env
 	cd $(BACKEND) && $(PY) -m uvicorn app.main:app --reload --port 8000
+
+worker: env
+	cd $(BACKEND) && $(PY) -m app.jobs.worker
 
 rerank:
 	cd models/rerank && $(PY) -m uvicorn server:app --host 127.0.0.1 --port 8082
@@ -74,6 +78,14 @@ logs:
 
 eval-fast:
 	cd $(BACKEND) && $(PY) -m pytest -q tests/integration/test_eval_m1.py
+
+eval:
+	cd $(BACKEND) && $(PY) -m eval.runner --gate
+
+BASE ?= eval/baseline/m6.json
+
+eval-compare:
+	cd $(BACKEND) && $(PY) -m eval.runner --compare $(BASE)
 
 seed-dict: env
 	cd $(BACKEND) && $(PY) -c "from app.core.db import get_session_factory; from app.ingest.seed import seed_analytes; s = get_session_factory()(); print('analytes added:', seed_analytes(s)); s.close()"

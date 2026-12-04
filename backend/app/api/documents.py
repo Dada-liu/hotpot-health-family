@@ -27,7 +27,8 @@ from app.core.db import get_session
 from app.core.errors import AppError
 from app.core.ids import new_id
 from app.ingest.image import IMAGE_KINDS, images_to_pdf, sniff_kind
-from app.ingest.pipeline import ingest_document
+from app.jobs.handlers import run_job
+from app.jobs.queue import enqueue
 from app.store.models import AppUser, Chunk, Document, DocumentPage, LabResult, Member
 from app.store.purge import purge_document
 
@@ -274,7 +275,20 @@ async def upload_document(
     db.add(document)
     db.commit()
 
-    document = ingest_document(db, document, pdf_bytes)
+    job = enqueue(
+        db,
+        household_id=user.household_id,
+        kind="ingest",
+        payload={"document_id": document.id},
+        dedupe_key=f"ingest:{document.id}",
+    )
+    if settings.job_mode == "inline":
+        job.status = "running"
+        job.locked_at = datetime.now(UTC)
+        job.attempts += 1
+        db.commit()
+        run_job(db, job)
+        db.refresh(document)
     record(
         db,
         action="document.upload",
@@ -291,12 +305,13 @@ async def upload_document(
         request=request,
     )
     db.commit()
-    response.status_code = 201
+    response.status_code = 201 if settings.job_mode == "inline" else 202
     return DocumentUploadOut(
         document_id=document.id,
         status=document.status,
         duplicate=False,
         document=DocumentOut.model_validate(document),
+        job_id=job.id,
     )
 
 

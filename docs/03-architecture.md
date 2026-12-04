@@ -236,7 +236,7 @@ worker:
 
 任一步失败：`job.attempt += 1`，指数退避重试 ≤ 3 次，仍失败则 `document(status=failed, reason=...)`，界面可 "重试" 或 "换解析器重跑"。所有步骤按 `(document_id, stage, parser_version)` 幂等。
 
-M5 实装：没有 `job` 表与 worker，上传请求内同步执行 `uploaded → parsed → indexed`（失败 `failed`，扫描件或薄文本页 `needs_review`）；没有重试与阶段幂等键，重跑等同于重新上传（同 `sha256` 命中已有文档）。完整对照见第 11 节。
+M6 实装：`job` 表与 worker 已上线。上传先建文档与 job：`FHK_JOB_MODE=worker` 返回 202 + `job_id`，worker 用 `FOR UPDATE SKIP LOCKED` 认领并执行；`inline` 模式在请求内跑完（本地默认）。失败按 2^n 秒退避重试 3 次，仍失败则文档 `failed`。阶段仍是 `uploaded → parsed → indexed`，没有六阶段拆分。
 
 ### 5.2 提问
 
@@ -255,7 +255,7 @@ POST /qa/ask {conversation_id, member_id|all, question}
 
 先发 `evidence` 再发 `token` 是刻意的：用户能在生成过程中就点开原文核对。
 
-M5 实装：没有 SSE 与 LangGraph。`POST /qa/ask` 一次返回 `intent/answer/citations/note/risk`，前端无流式渲染；`route/evidence/token/citation/done` 事件契约保留为目标设计。首字延迟指标（NFR-02 的 2.5s）在 v1 无法测量。
+M6 实装：问答编排已改为 LangGraph 状态图（guard → route → retrieve → generate → finish）；`POST /qa/ask/stream` 按 route/evidence/token/citation/warning/done 下发 SSE，前端流式渲染。token 是生成完成后按 24 字分块，不是模型逐 token 输出，所以首字延迟仍受完整生成时间限制。
 
 ### 5.3 提醒
 
@@ -272,7 +272,7 @@ worker 每 30s：
   → 推送站内/浏览器 → 标 sent
 ```
 
-M5 实装：`reminder/occurrence/delivery` 三张表已建，但没有常驻 worker。展开与认领改为"读写接口触发 sweep"：`GET /notifications`、`GET/PATCH /reminders` 时先展开再把到期项标 `sent` 并写 `delivery`。代价是"没人访问就不会准时投递"。详见 [07-scheduling.md](07-scheduling.md) 第 12 节。
+M6 实装：`reminder/occurrence/delivery` 三张表 + worker 常驻巡检（每 30s 对全部家庭 sweep）。读写接口仍保留一次 sweep 作为兜底，避免 worker 停止时完全失效。详见 [07-scheduling.md](07-scheduling.md) 第 12 节。
 
 ## 6. 部署形态
 
@@ -300,7 +300,7 @@ data/
   backups/                                # pg_dump + files 归档
 ```
 
-M5 实装：`docker-compose.yml` 只有 `db`、`api`、`web` 三个服务。`worker` 不存在；`embed` 与 `llm` 合并为宿主机 Ollama（11434）；`rerank` 是宿主机独立进程（8082，`make rerank`）；`ocr` 不是 HTTP 服务，RapidOCR 在 API 进程内加载。表中的端口与资源是目标形态，不是当前编排。
+M6 实装：`docker-compose.yml` 有 `db`、`api`、`worker`、`web` 四个服务；`api` 与 `worker` 同镜像不同命令。`embed` 与 `llm` 仍是宿主机 Ollama（11434）；`rerank` 是宿主机独立进程（8082）；`ocr` 在 API 进程内加载。
 
 ## 7. 容量与性能预算
 
@@ -366,7 +366,7 @@ M5 实装：只有第一条（JSON 结构化日志）落地；`ingest_run`、`qa
 
 | # | 契约条目 | 契约要求 | 实装 | 怎么处理 |
 | --- | --- | --- | --- | --- |
-| A1 | ADR-02 异步任务 | `job` 表 + `FOR UPDATE SKIP LOCKED` 认领 | 无 `job` 表；上传请求内同步跑完 | 文档已修改（和代码对齐）。单家庭单进程够用；触发条件：多实例部署或导入并发 > 3 |
+| A1 | ADR-02 异步任务 | `job` 表 + `FOR UPDATE SKIP LOCKED` 认领 | `job` 表 + `app/jobs` 队列；worker 用 SKIP LOCKED 认领，失败指数退避重试 3 次 | 代码已实现（迁移 0009） |
 | A2 | ADR-02 中文全文 | `tsvector` + `pg_jieba` | `pg_trgm` + `ILIKE` / `similarity()` | 文档已修改（和代码对齐）。官方 pgvector 镜像无 jieba，换镜像成本高于收益；见 06 §2.4 |
 | A3 | ADR-02 稀疏向量 | `sparsevec(250002)` 第三路召回 | 无稀疏列；dense + lexical 两路 RRF | 文档已修改（和代码对齐）。`qwen3-embedding` 不出稀疏向量；见 05 §10.3 |
 | A4 | ADR-03 双轨结构化 | `lab_result/clinical_event/medication/cost_item/invoice` | 只建 `lab_result` | 文档已修改（和代码对齐）（v1 只做体检/化验指标）。其余四表与抽取列还没做，触发条件：费用或用药类问题进评测集 |
@@ -374,15 +374,15 @@ M5 实装：只有第一条（JSON 结构化日志）落地；`ingest_run`、`qa
 | A6 | ADR-05 解析器可插拔 | `Parser` 接口 + `pdf_text`/`paddleocr_vl`/`textin` | `pdf_text` + `rapidocr`，无抽象接口，换引擎要改 `ingest/pipeline.py` | 文档已修改（和代码对齐）。第三个解析器出现前不抽接口（AGENTS：第二个调用者才抽象） |
 | A7 | ADR-06 引用校验 | L1 存在性 + L2 定位 + L3 蕴含 | L1 + L2（`qa/generate.py`） | 文档保持不变（待修改代码）（L3 未做）。代价：引用"能定位"但不保证"能支持该句"；见 05 §7 |
 | A8 | ADR-07 提醒事实源 | 常驻 worker 每 30s 认领 occurrence | 三张表已建；sweep 在读写请求内触发 | 文档已修改（和代码对齐）。代价：无人访问不投递；见 07 §12 |
-| A9 | ADR-08 双进程 | 同镜像 `api` + `worker` | 单进程 API，无 worker | 文档已修改（和代码对齐）。所有长任务同步执行，25MB 上限内可接受 |
-| A10 | ADR-09 SSE | `text/event-stream` 五类事件 | 一次性 JSON | 文档已修改（和代码对齐）。前端无流式渲染；NFR-02 首字指标暂不可测 |
+| A9 | ADR-08 双进程 | 同镜像 `api` + `worker` | 同一镜像可跑 `app.jobs.worker`；compose 增加 worker 服务 | 代码已实现。`FHK_JOB_MODE=inline` 时仍可在 API 内同步跑完（本地开发默认） |
+| A10 | ADR-09 SSE | `text/event-stream` 五类事件 | `POST /qa/ask/stream` 输出 route/evidence/token/citation/warning/done | 代码已实现。token 是生成完成后按 24 字分块，不是模型逐 token 流 |
 | A11 | ADR-10 模型独立 | `embed`/`rerank`/`ocr`/`llm` 四个独立服务 | Ollama 承担 embed+llm；rerank 独立进程；OCR 在 API 进程内 | 文档已修改（和代码对齐）（部分）。embed 与 llm 共进程，模型切换要重启 Ollama |
-| A12 | §5.1 上传 | 202 + job + 六阶段状态机 | 201 + 同步 `uploaded→parsed→indexed` | 文档已修改（和代码对齐）。见 04 §12 |
-| A13 | §5.2 提问 | route/evidence/token/citation/done | 单次 JSON | 文档已修改（和代码对齐）。见 05 §13 |
-| A14 | §5.3 提醒 | worker 30s 轮询 | 请求触发 sweep | 文档已修改（和代码对齐）。见 07 §12 |
+| A12 | §5.1 上传 | 202 + job + 六阶段状态机 | worker 模式 202 + `job_id`；inline 模式 201；状态仍是 `uploaded→parsed→indexed` | 部分代码已实现：异步与 job 已有，六阶段未拆 |
+| A13 | §5.2 提问 | route/evidence/token/citation/done | SSE 端点按该顺序下发；另有一次性 JSON 兼容端点 | 代码已实现（token 分块而非逐 token） |
+| A14 | §5.3 提醒 | worker 30s 轮询 | worker 每 30s 对全部家庭 sweep；读写接口仍保留兜底 sweep | 代码已实现 |
 | A15 | §6 部署 | 8 个服务 | compose 只有 db/api/web | 文档已修改（和代码对齐）。见 §6 末尾注 |
 | A16 | §7 性能预算 | 20 万 chunk、P95 8s 等 | 未压测；当前单家庭千级 chunk | 文档保持不变（待修改代码）。NFR-04 达标前不对外宣称这些数字 |
-| A17 | §9 可观测 | `ingest_run` + `qa_trace` + `/metrics` | `ingest_run` 记解析质量；`qa_trace` 记候选分数、引用与降级（保留 30 天）；`/metrics` 未做 | 部分代码已实现。Prometheus 指标等有监控需求再加 |
+| A17 | §9 可观测 | `ingest_run` + `qa_trace` + `/metrics` | `ingest_run`、`qa_trace` 已落库；SSE 问答也写 trace | 部分代码已实现。`/metrics` 仍未做 |
 | A18 | 模块表 | 未列 `settings` | 新增 `app/settings`（配置合并、健康检查、重建索引） | 文档已修改（和代码对齐）：补模块行与 `api / qa → settings → store` 依赖 |
 
 v1 实际建表清单与未建表见 [06-data-model-and-api.md](06-data-model-and-api.md) 第 2.8 节。

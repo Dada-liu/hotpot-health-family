@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -30,6 +31,12 @@ class Settings(BaseSettings):
     max_upload_mb: int = 25
     max_upload_pages: int = 300
     version: str = "0.1.0"
+
+    # ---- M6 任务队列 ----
+    # inline：上传请求内跑完（单机默认，行为与 M5 一致）；worker：只入队，由 worker 进程处理。
+    job_mode: Literal["inline", "worker"] = "inline"
+    job_poll_interval: float = 2.0
+    job_max_attempts: int = 3
 
     # ---- M3 模型位（默认值对准本机 Ollama，见 docs/05 降级矩阵）----
     ollama_url: str = "http://127.0.0.1:11434"

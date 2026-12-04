@@ -330,6 +330,24 @@ M2 清单里只有提醒、概览、多轮、评测能在这台机器上确定�
 - 查看器：支持 50%–300% 缩放、90° 旋转与复位，bbox 随页面一起变换。
 - 迁移：`0007_review_session_trace`、`0008_ingest_run`。测试新增 12 条，全量 202 条通过；ruff / mypy / 前端 typecheck + build 通过。
 
+### M6 异步任务、LangGraph/SSE 与评测门禁（2026-12-04）—— 已完成
+
+- 任务队列：`job` 表（迁移 `0009_job`）+ `app/jobs/queue.py`；`FOR UPDATE SKIP LOCKED` 认领，失败按 2^n 秒退避重试（默认 3 次），`dedupe_key` 部分唯一索引防重复解析。
+- worker：`python -m app.jobs.worker` 常驻处理 `ingest`，每 30s 对全部家庭 sweep 提醒；`--once` 供测试/定时任务。compose 增加 `worker` 服务，api 设 `FHK_JOB_MODE=worker`。
+- 上传：worker 模式返回 202 + `job_id`，`GET /api/jobs/{id}` 查状态；inline 模式（本地默认）在请求内跑完，返回 201，行为与 M5 一致。
+- LangGraph：`app/qa/graph.py` 五节点状态图 `guard → route → retrieve → generate → finish`；`service.ask()` 只做入口，结构化/叙述/拒答逻辑不变。
+- SSE：`POST /api/qa/ask/stream` 下发 `route/evidence/token/citation/warning/done`，`done` 带完整 `result`；token 按 24 字分块（生成完成后），前端用 fetch 流读取；保留一次性 JSON 端点。
+- 评测：`backend/eval/corpus.py` 定义 6 份合成报告（2 成员、跨年份、门诊记录），`build_dataset.py` 生成 50 题（30 结构化 / 10 叙述 / 10 拒答）；`runner.py` 按 gold 词解析 chunk、计算 Recall@10、MRR@10、证据精确率@5、拒答准确率与误拒率，写 `eval/reports/*.json|md`。
+- 门禁：`make eval`（Recall≥0.85、MRR≥0.70、拒答≥0.95），`make eval-compare BASE=eval/baseline/m6.json`（任一门禁指标下降 >0.02 失败）。基线：Recall 1.0000、MRR 0.9625、拒答 1.0000、证据精确率 0.2662（6 份报告 / 11 chunk）。
+- 测试：新增 `test_jobs.py`、`test_eval_metrics.py`、SSE 用例；全量 209 条通过；ruff / mypy / 前端 typecheck + build 通过。
+
+### M6 范围外：PIPL 同意流程（明确延后，2026-12-04）
+
+- 决策：本轮不做单独同意，不建 `consent` 表、不加只勾选不校验的 UI。理由与完整验收点见 `docs/09-security-privacy.md` 第 12 节“PIPL 同意流程：暂缓说明”。
+- 触发条件：准备给本人/家人以外的真实用户使用，或对外交付、部署到非本人控制的机器。
+- 届时一次性完成：`consent` 表与迁移、四个处理入口的服务端校验、撤回与删除编排、版本化告知文本、未成年人监护人同意、PIA 记录。
+- 在此之前，`docs/09` 的 E1/E2 保持“未实现”，不得在 README 或部署文档里声称已满足 PIPL 同意要求。
+
 ### M5.2 文档卫生（2026-12-04）—— 已完成
 
 - 补齐目录镜像：`docs/AGENTS_zh-CN.md`；`frontend/src/README.md` + `AGENTS.md` + 中文镜像；`eval/dataset`、`backend/tests/fixtures` 的 `AGENTS.md` 与中文镜像。

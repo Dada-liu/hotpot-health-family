@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError, request } from "@/api/client";
+import { waitForJob } from "@/api/jobs";
 import {
   deleteDocument,
   listDocuments,
@@ -197,6 +198,12 @@ async function submitUpload() {
         duplicate += 1;
         uploadResults.value.push({ name: file.name, message: "已在库中，跳过", tone: "warn" });
       } else {
+        if (result.job_id && result.status !== "indexed") {
+          const job = await waitForJob(result.job_id);
+          if (job.status !== "succeeded") {
+            throw new ApiError("job_failed", `解析失败：${job.error_code ?? "未知错误"}`, 500);
+          }
+        }
         uploadResults.value.push({ name: file.name, message: "导入成功", tone: "ok" });
       }
     } catch (err) {

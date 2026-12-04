@@ -92,13 +92,13 @@ Vue 3 + Vite  →  FastAPI  →  PostgreSQL + pgvector
                       └─ schedule：提醒展开与 sweep（读写请求触发）
 ```
 
-worker、LangGraph 与六阶段异步流水线是目标设计，v1 尚未启用；目标与实装的逐条对照见 [docs/03-architecture.md](docs/03-architecture.md) 第 11 节。
+worker、LangGraph 与 SSE 已启用（`FHK_JOB_MODE` 控制上传是否异步）；六阶段流水线仍是目标设计。目标与实装的逐条对照见 [docs/03-architecture.md](docs/03-architecture.md) 第 11 节。
 
 核心决策与代价见 [docs/03-architecture.md](docs/03-architecture.md)；数据模型与 API 见 [docs/06-data-model-and-api.md](docs/06-data-model-and-api.md)；检索、引用与拒答见 [docs/05-retrieval-and-qa.md](docs/05-retrieval-and-qa.md)。
 
 ## 项目状态
 
-**M0–M5 已交付**：前端骨架与初始化、成员档案与权限、PDF/图片导入与 OCR、指标结构化与趋势、带引用问答与多轮、提醒、owner 设置模型与检索参数；M5 收紧了参考区间、拒答、审计与未确认引用，并把契约差异写回 docs/03–09。
+**M0–M6 已交付**：前端骨架与初始化、成员档案与权限、PDF/图片导入与 OCR、指标结构化与趋势、带引用问答与多轮、提醒、owner 设置模型与检索参数；M5 收紧了参考区间、拒答、审计与未确认引用；M6 增加异步 job/worker、LangGraph 编排、SSE 流式问答与 Recall/MRR 评测门禁。
 
 已知限制：
 
@@ -107,7 +107,7 @@ worker、LangGraph 与六阶段异步流水线是目标设计，v1 尚未启用�
 - 目前以单家庭、本地部署为主；多家庭/机构版另议。
 - 本地开发需要 Node 20+、Python 3.12、Docker；Windows 建议用 Docker Compose。
 
-测试与验收见 [docs/10-implementation.md](docs/10-implementation.md)；50 条问答烟测与尚未启用的指标门禁见 [docs/08-evaluation.md](docs/08-evaluation.md)。
+测试与验收见 [docs/10-implementation.md](docs/10-implementation.md)；Recall/MRR 评测门禁与合成语料基线见 [docs/08-evaluation.md](docs/08-evaluation.md)。
 
 ## 文档地图
 
@@ -143,5 +143,5 @@ worker、LangGraph 与六阶段异步流水线是目标设计，v1 尚未启用�
 
 - 先读 [AGENTS.md](AGENTS.md) 与目标目录的 `README.md` / `AGENTS.md`。
 - 每个目录保持 `README.md` + `AGENTS.md` + `AGENTS_zh-CN.md` 三份文档同步。
-- 报告解析改动需要 fixture 与 golden 结构化输出测试；检索改动需要跑 50 条评测。
+- 报告解析改动需要 fixture 与 golden 结构化输出测试；检索改动需要跑 `make eval --gate` 并与 `eval/baseline/m6.json` 比较。
 - 不使用真实家庭数据做演示或测试；所有示例必须脱敏或合成。
