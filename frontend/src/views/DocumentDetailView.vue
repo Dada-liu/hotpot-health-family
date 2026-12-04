@@ -43,6 +43,8 @@ const editing = ref<LabResult | null>(null);
 const editForm = ref({ analyte_name: "", value_text: "", unit: "", ref_low: "", ref_high: "" });
 const saving = ref(false);
 const editError = ref("");
+const rowBusyId = ref("");
+const rowError = ref("");
 
 const canWrite = computed(() => session.user?.role !== "viewer");
 const doc = computed(() => detail.value?.document ?? null);
@@ -138,6 +140,19 @@ async function saveResult() {
   }
 }
 
+async function decide(item: LabResult, decision: "confirmed" | "rejected" | "pending") {
+  rowBusyId.value = item.id;
+  rowError.value = "";
+  try {
+    await patchResult(documentId, item.id, { review_status: decision });
+    detail.value = await getDocument(documentId);
+  } catch (err) {
+    rowError.value = err instanceof ApiError ? err.message : "操作失败，请稍后重试";
+  } finally {
+    rowBusyId.value = "";
+  }
+}
+
 async function confirmAll() {
   confirming.value = true;
   confirmError.value = "";
@@ -219,6 +234,11 @@ onMounted(load);
     <div v-else-if="confirmError" class="alert alert--error alert--spaced" role="alert">
       <span class="alert__icon" aria-hidden="true">!</span>
       <div class="alert__body">{{ confirmError }}</div>
+    </div>
+
+    <div v-if="rowError" class="alert alert--error alert--spaced" role="alert">
+      <span class="alert__icon" aria-hidden="true">!</span>
+      <div class="alert__body">{{ rowError }}</div>
     </div>
 
     <div v-if="doc?.error_code === 'need_ocr'" class="alert alert--warn alert--spaced">
@@ -329,15 +349,40 @@ onMounted(load);
             </button>
             <div class="result-row__side">
               <span v-if="item.review_status === 'pending'" class="badge badge--warn">待确认</span>
+              <span v-else-if="item.review_status === 'rejected'" class="badge badge--neutral">
+                已忽略
+              </span>
               <span v-else class="badge badge--neutral">已确认</span>
-              <button
-                v-if="canWrite"
-                class="btn btn--sm"
-                type="button"
-                @click="editResult(item)"
-              >
-                校正
-              </button>
+              <template v-if="canWrite">
+                <button
+                  v-if="item.review_status === 'pending'"
+                  class="btn btn--primary btn--sm"
+                  type="button"
+                  :disabled="rowBusyId === item.id"
+                  @click="decide(item, 'confirmed')"
+                >
+                  确认
+                </button>
+                <button
+                  v-if="item.review_status === 'pending'"
+                  class="btn btn--sm"
+                  type="button"
+                  :disabled="rowBusyId === item.id"
+                  @click="decide(item, 'rejected')"
+                >
+                  忽略
+                </button>
+                <button
+                  v-if="item.review_status !== 'pending'"
+                  class="btn btn--sm"
+                  type="button"
+                  :disabled="rowBusyId === item.id"
+                  @click="decide(item, 'pending')"
+                >
+                  恢复待确认
+                </button>
+                <button class="btn btn--sm" type="button" @click="editResult(item)">校正</button>
+              </template>
             </div>
           </li>
         </ul>
@@ -389,7 +434,7 @@ onMounted(load);
     <ConfirmActionDialog
       :open="deleteOpen"
       title="删除这份资料？"
-      description="删除后，原文、切片与已抽取指标都会移除，问答也不再引用它。此操作无法撤销。"
+      description="删除后进入回收站，7 天内可以恢复；到期会自动彻底删除，问答也不再引用它。"
       confirm-label="删除资料"
       :busy="deleting"
       :error="deleteError"

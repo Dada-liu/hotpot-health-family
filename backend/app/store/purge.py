@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -29,9 +29,17 @@ def _safe_unlink(path: Path, root: Path) -> None:
         logger.warning("failed to delete file: %s", path, exc_info=True)
 
 
-def _purge_files(document: Document) -> None:
+def _purge_files(db: Session, document: Document) -> None:
     data_dir = get_settings().data_dir.resolve()
-    _safe_unlink(Path(document.file_path), data_dir)
+    # 同一份原件可能被回收站里的旧文档和重新上传的新文档共用（按 sha256 存），
+    # 只有确认没有别的文档引用时才删文件。
+    others = db.scalar(
+        select(func.count())
+        .select_from(Document)
+        .where(Document.file_path == document.file_path, Document.id != document.id)
+    )
+    if not others:
+        _safe_unlink(Path(document.file_path), data_dir)
     for preview in (data_dir / "preview").glob(f"{document.id}-*.png"):
         _safe_unlink(preview, data_dir)
 
@@ -43,7 +51,7 @@ def purge_document(db: Session, document: Document) -> None:
     提醒引用的原文与页码也就不存在了。用户自己建的提醒（source_document_id 为空）
     不受影响。
     """
-    _purge_files(document)
+    _purge_files(db, document)
     derived = list(db.scalars(select(Reminder).where(Reminder.source_document_id == document.id)))
     for reminder in derived:
         db.delete(reminder)

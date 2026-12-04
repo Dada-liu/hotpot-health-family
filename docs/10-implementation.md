@@ -316,6 +316,20 @@ M2 清单里只有提醒、概览、多轮、评测能在这台机器上确定�
 - 测试：新增 6 条，全量 194 条通过；ruff / mypy / 前端构建通过。
 - 未解决：`member_scope=all`、逐项忽略/确认记录、趋势表与折线、费用/用药结构化、docs/08 指标门禁与基线、PIPL 单独同意与会话吊销，均按 `文档保持不变（待修改代码）` 登记，不当作已完成。
 
+### M5.3 功能补口（2026-12-04）—— 已完成
+
+- FR-10 文档库：`GET /documents` 支持 `doc_type/from/to/q/page/size`，返回分页结构；前端加关键词、类型、日期筛选与翻页。
+- FR-11 全家范围：`AskIn.member_scope=self|all`；结构化与叙述路径都按可访问成员集合检索，引用与结论标注成员归属；前端加“全家”切换。
+- FR-04 逐项处置：`PATCH /documents/{id}/results/{result_id}` 支持 `review_status=confirmed/rejected/pending`，记录 `confirmed_by/confirmed_at`，首次人工修改保存 `original_value`；前端每行可确认、忽略、恢复。
+- FR-16 趋势：结构化回答返回 `series`（按成员/指标/单位分组，单序列最多 24 点），前端渲染表格 + 折线；跨单位仍不合并。
+- 检索安全：取回 chunk 后按可访问成员集合二次过滤，范围外命中丢弃并记日志。
+- 回收站：删除改为软删除，7 天内可在 `/documents/trash` 恢复或立即 `purge`；过期清理由列表/上传请求触发；彻底删除时才删派生提醒。
+- 批量上传：前端一次可选 ≤20 份，逐份调用单文件接口并显示逐份结果；后端接口仍为单文件。
+- 会话吊销：`app_user.session_epoch` + `POST /auth/logout-all`，旧 Cookie 立即失效。
+- 可观测：新增 `qa_trace`（候选、分数、引用、降级，保留 30 天）与 `ingest_run`（页数、字符数、指标数、平均置信度、耗时、状态）。
+- 查看器：支持 50%–300% 缩放、90° 旋转与复位，bbox 随页面一起变换。
+- 迁移：`0007_review_session_trace`、`0008_ingest_run`。测试新增 12 条，全量 202 条通过；ruff / mypy / 前端 typecheck + build 通过。
+
 ### M5.2 文档卫生（2026-12-04）—— 已完成
 
 - 补齐目录镜像：`docs/AGENTS_zh-CN.md`；`frontend/src/README.md` + `AGENTS.md` + 中文镜像；`eval/dataset`、`backend/tests/fixtures` 的 `AGENTS.md` 与中文镜像。

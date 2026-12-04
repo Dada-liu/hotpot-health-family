@@ -68,13 +68,13 @@
 
 * **检索二次校验**：即使 SQL 已带 `household_id`，取回 chunk 后再校验 `chunk.member_id ∈ allowed`（防拼接错误与缓存串号）。
 
-M5 实装：检索二次校验**未做**，成员范围只靠 SQL 的 `member_id` 过滤；问答入口用 `get_accessible_member` 校验一次。决策：文档保持不变（待修改代码）。风险是未来加缓存或多路召回时可能串号，当前单路径 SQL 下未发现可利用路径。
+M5 实装：检索后二次校验已做——取回 chunk 后按可访问成员集合再过滤一遍，范围外命中直接丢弃并记日志（`qa/service.py`）。SQL 过滤仍是第一道，二次校验防拼接错误与未来缓存串号。
 
 * **对象级授权**：`/documents/{id}` 等路径必须校验归属，禁止只靠 "ID 不可猜"（ULID 可猜时间，不是安全边界）。
 
 * **会话**：HttpOnly Cookie，`SameSite=Lax`，空闲 30 分钟过期（家庭共用电脑场景）；写操作校验 CSRF Token。
 
-  已知缺口（M0）：签名 Cookie 是无状态的，登出只清除浏览器侧副本，被复制的 Cookie 在过期前仍可用。M1 必须加会话版本号（`app_user.session_epoch` 写进 Cookie 并在每次请求校验，登出时自增）或落 `session` 表。
+  已知缺口（M0）：签名 Cookie 是无状态的，单设备登出只清除浏览器侧副本，被复制的 Cookie 在过期前仍可用。M5.3 已加 `app_user.session_epoch`：会话里带 epoch，每次请求校验，`POST /auth/logout-all` 自增后旧 Cookie 全部失效。仍未做 30 分钟空闲过期。
 
 * **口令**：argon2id，最小长度 10；本地单用户也强制设密码，不提供 "免登录" 选项。
 
@@ -121,21 +121,23 @@ M5 实装：`member.note` 与 `app_user.email` **都没有应用层加密**，�
 | --------------------------------------------------------- | ------------------------------------------------------- |
 | `auth.login` / `auth.failed`                              | 每次登录，连续 5 次失败锁定 10 分钟                                   |
 | `auth.bootstrap`                                          | 首次初始化家庭与 owner                                       |
-| `document.upload` / `document.delete` / `document.export` | 上传、删除、单文档导出                                             |
-| `review.confirm`                                          | 待确认字段被修改（记字段名，不记值）                                      |
+| `auth.logout_all`                                         | 吊销该账号全部会话                                            |
+| `document.upload` / `document.delete` / `document.export` | 上传、删除（进回收站）、单文档导出                                     |
+| `document.restore` / `document.purge`                     | 从回收站恢复 / 彻底删除                                        |
+| `review.confirm` / `review.update`                        | 单条确认/忽略/恢复待确认（记字段名与决定，不记值）                              |
 | `member.create` / `member.delete`                         | 成员变更                                                    |
 | `qa.ask`                                                  | 只记 `conversation_id, member_scope, intent, risk`，不记问题原文 |
 | `settings.model.enable` / `settings.external.disable`     | 外部调用开关变更                                                |
 | `settings.model.update`                                   | 保存模型/检索参数（只记 section 名，不记值）                              |
 | `archive.export`                                          | 整包导出                                                    |
 
-M5 实装的动作（`backend/app/core/audit.py`）：`auth.bootstrap`、`auth.login`、`auth.failed`、`document.upload`、`document.delete`、`review.confirm`、`member.create`、`member.delete`、`qa.ask`、`settings.model.update`。
+M5 实装的动作（`backend/app/core/audit.py`）：`auth.bootstrap`、`auth.login`、`auth.failed`、`auth.logout_all`、`document.upload`、`document.delete`、`document.restore`、`document.purge`、`review.confirm`、`review.update`、`member.create`、`member.delete`、`qa.ask`、`settings.model.update`。
 
-未覆盖：`auth.logout`（无会话吊销，登出只清 Cookie）、`document.export` / `archive.export`（没有导出功能）、`settings.model.enable` / `settings.external.disable`（没有外部模型开关，只有 base_url 白名单）。`detail` 只写 id、状态、计数、字段名，不写正文、姓名、数值、问题原文——已按此口径实现并测试。
+未覆盖：`auth.logout`（单设备登出只清 Cookie，不留审计）、`document.export` / `archive.export`（没有导出功能）、`settings.model.enable` / `settings.external.disable`（没有外部模型开关，只有 base_url 白名单）。`detail` 只写 id、状态、计数、字段名，不写正文、姓名、数值、问题原文——已按此口径实现并测试。
 
-保留：审计 180 天；`qa_trace` 30 天；`ingest_run` 180 天；应用日志 90 天。到期由 `purge` job 清理，清理动作本身也记审计。
+保留：审计 180 天；`qa_trace` 30 天；`ingest_run` 180 天；应用日志 90 天。v1 没有常驻 `purge` job：`qa_trace` 在问答请求里顺带清理，审计与 `ingest_run` 的到期清理还没做。
 
-M5 实装：**没有 `purge` job**，留存期限只是文档承诺，不会自动清理；`qa_trace`/`ingest_run` 表也不存在。决策：文档保持不变（待修改代码）。
+M5 实装：`qa_trace` 保留 30 天，按问答请求顺带清理过期行；`ingest_run` 已落库但还没有留存清理；审计 180 天仍无自动清理。没有常驻 purge job，清理都靠请求触发。
 
 ## 8. 威胁模型
 
@@ -154,7 +156,7 @@ M5 实装：**没有 `purge` job**，留存期限只是文档承诺，不会自�
 | T9  | 截图外泄     | 用户分享截图                | 可选水印（用户名 + 时间）；导出文件带 "家庭健康档案" 页脚；产品内提示 "请谨慎分享"                                    |
 | T10 | 依赖漏洞     | 解析库 / 框架 CVE          | 锁定版本 + 每周 `pip-audit` / `npm audit`；解析类库升级必须跑解析黄金集                                |
 
-M5 实装：T5 的"解析在 worker 子进程，限制 CPU / 内存 / 时长"**未做**——解析在 API 进程内，只有 25MB/300 页上限与库自身的容错，恶意 PDF 可能拖慢或打爆 API 进程；T8 的 7 天回收站**未做**——删除是硬删 + 输入成员姓名确认 + 审计；T9 水印**未做**。这三项都是 v1 的接受风险，不是"已实现"。
+M5 实装：T8 的 7 天回收站**已做**——删除为软删除，回收站可恢复或立即彻底删除，过期清理由列表/上传请求触发；T5 的"解析在 worker 子进程，限制 CPU / 内存 / 时长"**未做**——解析在 API 进程内，只有 25MB/300 页上限与库自身的容错；T9 水印**未做**。后两项仍是 v1 的接受风险。
 
 ## 9. 事故响应
 
@@ -226,15 +228,15 @@ M5 验收状态：越权返回 404（已测）；断网全流程可用（模板�
 | --- | --- | --- | --- | --- |
 | E1 | §3 单独同意 | 首次建成员/导入时单独弹窗，可撤回 | 只有 bootstrap 建家庭，没有同意页与撤回流程 | 文档保持不变（待修改代码）。**合规缺口**，上线给真实家庭使用前必须补 |
 | E2 | §3 儿童档案 | 监护人勾选、禁外部模型、导出二次确认 | 只有 `member.is_minor` 字段，无 UI 与限制 | 文档保持不变（待修改代码） |
-| E3 | §4.2 会话 | 30 分钟空闲过期；登出服务端吊销 | 签名 Cookie；登出只清客户端，无 `session_epoch` | 文档保持不变（待修改代码）（M0 已知缺口延续）。共享电脑场景风险最高 |
+| E3 | §4.2 会话 | 30 分钟空闲过期；登出服务端吊销 | `session_epoch` 已实现：`logout-all` 使旧 Cookie 全部失效；30 分钟空闲过期仍未做 | 部分代码已实现（M0 已知缺口延续）。共享电脑场景风险最高 |
 | E4 | §5 字段加密 | `member.note`、`email` AES-256-GCM | 明文列 | 文档保持不变（待修改代码）。残余风险依赖全盘加密 |
 | E5 | §5 传输 | 非回环强制 HTTPS | 未强制；只默认绑 `127.0.0.1` | 文档保持不变（待修改代码）。改绑前必须手工配 HTTPS |
-| E6 | §4.2 检索二次校验 | 取回 chunk 再校验成员 | 只有 SQL 过滤 | 文档保持不变（待修改代码）。见 §4.2 注 |
+| E6 | §4.2 检索二次校验 | 取回 chunk 再校验成员 | 取回后按可访问成员集合二次过滤 | 代码已实现 |
 | E7 | §4.2 viewer 令牌 | 一次性、可撤销、限成员、7 天 | 未实装 | 文档保持不变（待修改代码）（P2） |
-| E8 | §7 审计 | 9 类动作 | 10 个动作已落，见 §7 注 | 文档已修改（和代码对齐）（覆盖差异） |
-| E9 | §7 留存 | 审计 180 天、trace 30 天，purge job 清理 | 无 purge job，不会自动清理 | 文档保持不变（待修改代码） |
+| E8 | §7 审计 | 9 类动作 | 14 个动作已落（含文档恢复/彻底删除、登出全部），见 §7 注 | 代码已实现（覆盖差异） |
+| E9 | §7 留存 | 审计 180 天、trace 30 天，purge job 清理 | `qa_trace` 30 天按请求清理；审计与 `ingest_run` 无自动清理 | 部分代码已实现 |
 | E10 | §8 T5 | 解析在子进程、限资源 | 解析在 API 进程内 | 文档保持不变（待修改代码）。恶意 PDF 可拖慢 API |
-| E11 | §8 T8 | 7 天回收站 | 硬删 + 姓名确认 + 审计 | 文档已修改（和代码对齐）（v1 接受误删风险）；回收站还没做 |
+| E11 | §8 T8 | 7 天回收站 | 软删除 + 回收站恢复/彻底删除 + 审计；过期请求触发清理 | 代码已实现 |
 | E12 | §11 越权验收 | 返回 403 | 返回 404 `not_found` | 文档已修改（和代码对齐）：404 不泄露存在性，优于 403 |
 | E13 | §4.2 CSRF | 写操作校验 `X-CSRF-Token` | 双提交校验已实现（`core/middleware.py`），login/bootstrap 豁免 | 代码已实现 |
 

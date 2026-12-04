@@ -1,17 +1,20 @@
 import { request } from "./client";
 import type { AskAnswer } from "./types";
 
-export function askQuestion(
-  memberId: string,
-  question: string,
-  conversationId?: string | null,
-): Promise<AskAnswer> {
+export interface AskOptions {
+  memberId?: string | null;
+  scope?: "self" | "all";
+  conversationId?: string | null;
+}
+
+export function askQuestion(question: string, options: AskOptions = {}): Promise<AskAnswer> {
   return request<AskAnswer>("/qa/ask", {
     method: "POST",
     json: {
-      member_id: memberId,
+      member_id: options.memberId ?? null,
+      member_scope: options.scope ?? "self",
       question,
-      conversation_id: conversationId ?? null,
+      conversation_id: options.conversationId ?? null,
     },
   });
 }

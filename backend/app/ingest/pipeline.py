@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from sqlalchemy.orm import Session
 
@@ -25,7 +26,15 @@ from app.models.ocr import OcrLine, get_engine
 from app.models.ollama import ModelUnavailable, get_client_for
 from app.settings.schema import OcrConfig
 from app.settings.service import load_config
-from app.store.models import Block, Chunk, ChunkParent, Document, DocumentPage, LabResult
+from app.store.models import (
+    Block,
+    Chunk,
+    ChunkParent,
+    Document,
+    DocumentPage,
+    IngestRun,
+    LabResult,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +134,40 @@ def _ocr_thin_pages(
     return ocr_routed
 
 
+def _record_run(
+    db: Session,
+    document: Document,
+    *,
+    status: str,
+    started: float,
+    parsed: object | None = None,
+    lab_rows: int = 0,
+    avg_confidence: float | None = None,
+    error_code: str | None = None,
+) -> None:
+    """记录一次解析的计数与耗时；只记元数据，不存正文。"""
+    db.add(
+        IngestRun(
+            id=new_id("ing"),
+            document_id=document.id,
+            household_id=document.household_id,
+            parser=document.parser or PARSER,
+            parser_version=document.parser_version or PARSER_VERSION,
+            status=status,
+            page_count=getattr(parsed, "page_count", None),
+            char_count=getattr(parsed, "char_count", 0) or 0,
+            lab_rows=lab_rows,
+            avg_confidence=avg_confidence,
+            duration_ms=int((time.perf_counter() - started) * 1000),
+            error_code=error_code,
+        )
+    )
+
+
 def ingest_document(db: Session, document: Document, data: bytes) -> Document:
+    started = time.perf_counter()
+    parsed = None
+    rows: list = []
     try:
         cfg = load_config(db, document.household_id)
         parsed = parse_pdf(data)
@@ -141,6 +183,14 @@ def ingest_document(db: Session, document: Document, data: bytes) -> Document:
         if parsed.char_count < cfg.values.ocr.min_text_chars or cjk_ratio(parsed.text) < 0.15:
             document.status = "needs_review"
             document.error_code = "need_ocr"
+            _record_run(
+                db,
+                document,
+                status="needs_review",
+                started=started,
+                parsed=parsed,
+                error_code="need_ocr",
+            )
             db.commit()
             return document
 
@@ -267,6 +317,18 @@ def ingest_document(db: Session, document: Document, data: bytes) -> Document:
         document.status = "indexed"
         document.error_code = None
         document.review_status = "pending" if rows else "none"
+        avg_confidence = (
+            round(sum(row.confidence for row in rows) / len(rows), 4) if rows else None
+        )
+        _record_run(
+            db,
+            document,
+            status="indexed",
+            started=started,
+            parsed=parsed,
+            lab_rows=len(rows),
+            avg_confidence=avg_confidence,
+        )
         db.commit()
         logger.info(
             "ingest done doc=%s pages=%s chunks=%s labs=%s",
@@ -282,5 +344,13 @@ def ingest_document(db: Session, document: Document, data: bytes) -> Document:
         document = db.get(Document, document.id) or document
         document.status = "failed"
         document.error_code = type(exc).__name__[:40]
+        _record_run(
+            db,
+            document,
+            status="failed",
+            started=started,
+            parsed=parsed,
+            error_code=document.error_code,
+        )
         db.commit()
         return document

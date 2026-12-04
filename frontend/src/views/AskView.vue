@@ -6,11 +6,13 @@ import { askQuestion } from "@/api/qa";
 import type { AskAnswer, Citation, Member } from "@/api/types";
 import EmptyState from "@/components/EmptyState.vue";
 import SkeletonLine from "@/components/skeletons/SkeletonLine.vue";
+import TrendChart from "@/components/TrendChart.vue";
 
 const router = useRouter();
 
 const members = ref<Member[]>([]);
 const memberId = ref("");
+const scope = ref<"self" | "all">("self");
 const loadingMembers = ref(true);
 const loadError = ref("");
 
@@ -24,6 +26,9 @@ const conversationId = ref<string | null>(null);
 const SUGGESTIONS = ["最近一次总胆固醇是多少？", "血糖有没有偏高？", "医生对饮食有什么建议？"];
 
 const currentMember = computed(() => members.value.find((item) => item.id === memberId.value));
+const scopeLabel = computed(() =>
+  scope.value === "all" ? "全家" : currentMember.value ? `「${currentMember.value.name}」` : "",
+);
 
 type Segment = { type: "text"; value: string } | { type: "cite"; handle: string; index: number };
 
@@ -62,8 +67,19 @@ async function loadMembers() {
 }
 
 function switchMember(id: string) {
-  if (id === memberId.value) return;
+  if (id === memberId.value && scope.value === "self") return;
+  scope.value = "self";
   memberId.value = id;
+  resetThread();
+}
+
+function switchAll() {
+  if (scope.value === "all") return;
+  scope.value = "all";
+  resetThread();
+}
+
+function resetThread() {
   answer.value = null;
   askError.value = "";
   activeHandle.value = null;
@@ -80,12 +96,17 @@ function startOver() {
 
 async function submit() {
   const text = question.value.trim();
-  if (!text || !memberId.value) return;
+  if (!text) return;
+  if (scope.value === "self" && !memberId.value) return;
   asking.value = true;
   askError.value = "";
   activeHandle.value = null;
   try {
-    answer.value = await askQuestion(memberId.value, text, conversationId.value);
+    answer.value = await askQuestion(text, {
+      memberId: scope.value === "all" ? null : memberId.value,
+      scope: scope.value,
+      conversationId: conversationId.value,
+    });
     conversationId.value = answer.value.conversation_id;
   } catch (err) {
     answer.value = null;
@@ -118,6 +139,12 @@ function openSource(item: Citation) {
   if (item.page_no) query.page = String(item.page_no);
   if (item.bbox) query.bbox = item.bbox.join(",");
   router.push({ name: "document-detail", params: { id: item.document_id }, query });
+}
+
+function openPoint(documentId: string, pageNo?: number | null) {
+  const query: Record<string, string> = {};
+  if (pageNo) query.page = String(pageNo);
+  router.push({ name: "document-detail", params: { id: documentId }, query });
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -162,11 +189,20 @@ onMounted(loadMembers);
           v-for="item in members"
           :key="item.id"
           class="member-chip"
-          :class="{ 'is-active': item.id === memberId }"
+          :class="{ 'is-active': scope === 'self' && item.id === memberId }"
           type="button"
           @click="switchMember(item.id)"
         >
           {{ item.name }}
+        </button>
+        <button
+          v-if="members.length > 1"
+          class="member-chip"
+          :class="{ 'is-active': scope === 'all' }"
+          type="button"
+          @click="switchAll"
+        >
+          全家
         </button>
       </template>
     </div>
@@ -181,7 +217,7 @@ onMounted(loadMembers);
             </button>
           </div>
           <label class="field__label" for="ask-input">
-            想问{{ currentMember ? `「${currentMember.name}」` : "" }}什么
+            想问{{ scopeLabel }}什么
           </label>
           <textarea
             id="ask-input"
@@ -251,6 +287,43 @@ onMounted(loadMembers);
 
           <p v-if="answer.note" class="answer-note">{{ answer.note }}</p>
 
+          <section v-if="answer.series.length > 0" class="answer-series" aria-label="指标趋势">
+            <h2 class="answer-series__title">趋势数据</h2>
+            <article
+              v-for="(group, index) in answer.series"
+              :key="`${group.member_id ?? ''}-${group.analyte_name}-${group.unit ?? ''}-${index}`"
+              class="answer-series__card"
+            >
+              <p class="answer-series__head">
+                <span class="answer-series__name">
+                  {{ group.member_name ? `${group.member_name} · ` : "" }}{{ group.analyte_name }}
+                </span>
+                <span class="tiny">{{ group.unit ?? "单位未标注" }}</span>
+              </p>
+              <TrendChart :series="group" />
+              <table class="answer-series__table">
+                <thead>
+                  <tr>
+                    <th scope="col">日期</th>
+                    <th scope="col">结果</th>
+                    <th scope="col">判定</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="point in group.points" :key="`${point.document_id}-${point.measured_at}`">
+                    <td>{{ point.measured_at }}</td>
+                    <td>
+                      <button class="linkish" type="button" @click="openPoint(point.document_id, point.page_no)">
+                        {{ point.value_text }}
+                      </button>
+                    </td>
+                    <td>{{ point.flag === "high" ? "偏高" : point.flag === "low" ? "偏低" : point.flag === "normal" ? "正常" : "未判定" }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </article>
+          </section>
+
           <div v-if="isNoAnswer" class="answer-actions">
             <button class="btn" type="button" @click="question = ''">换个问法</button>
             <RouterLink class="btn btn--primary" :to="{ name: 'documents' }">
@@ -306,7 +379,9 @@ onMounted(loadMembers);
           >
             <button class="evidence-item__hit" type="button" @click="pickCitation(item)">
               <span class="evidence-item__title">
-                [{{ item.handle.replace("S", "") }}] {{ item.title }}
+                [{{ item.handle.replace("S", "") }}]
+                <template v-if="item.member_name">{{ item.member_name }} · </template>
+                {{ item.title }}
                 <template v-if="item.page_no"> · 第 {{ item.page_no }} 页</template>
                 <span v-if="item.unconfirmed" class="badge badge--warn evidence-item__badge">
                   自动识别，未确认
@@ -330,5 +405,74 @@ onMounted(loadMembers);
   gap: 10px;
   align-content: start;
   min-height: 180px;
+}
+
+.answer-series {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.answer-series__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.answer-series__card {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.answer-series__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+}
+
+.answer-series__name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.answer-series__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-series__table th,
+.answer-series__table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.answer-series__table th {
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.answer-series__table tr:last-child td {
+  border-bottom: 0;
+}
+
+.linkish {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 </style>

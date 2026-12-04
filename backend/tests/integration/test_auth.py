@@ -67,3 +67,16 @@ def test_write_without_csrf_is_rejected(client: TestClient) -> None:
     denied = client.post("/api/members", json={"name": "张三", "relation": "本人"})
     assert denied.status_code == 403
     assert denied.json()["error"]["code"] == "forbidden_csrf"
+
+
+def test_logout_all_invalidates_other_sessions(owner_client: TestClient) -> None:
+    """登出全部：别的设备拿旧 Cookie 也必须失效。"""
+    other = TestClient(owner_client.app)
+    other.cookies.update(owner_client.cookies)
+    assert other.get("/api/auth/me").status_code == 200
+
+    response = owner_client.post("/api/auth/logout-all")
+    assert response.status_code == 204, response.text
+
+    assert other.get("/api/auth/me").status_code == 401
+    assert owner_client.get("/api/auth/me").status_code == 401

@@ -120,8 +120,15 @@ def test_delete_document_removes_derived_reminders(
     )
     db_session.commit()
 
+    # 软删除只是进回收站，提醒要保留，用户恢复文档后还能继续用。
     deleted = owner_client.delete(f"/api/documents/{document_id}")
     assert deleted.status_code == 204, deleted.text
+    db_session.expire_all()
+    assert db_session.get(Reminder, "rem_derived") is not None
+
+    # 彻底删除时派生提醒才真正消失（AGENTS 删除硬规则、docs/01 验收第 10 条）。
+    purged = owner_client.delete(f"/api/documents/{document_id}/purge")
+    assert purged.status_code == 204, purged.text
     db_session.expire_all()
     assert db_session.get(Reminder, "rem_derived") is None
 

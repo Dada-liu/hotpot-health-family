@@ -174,6 +174,15 @@ class DocumentUploadOut(BaseModel):
     document: DocumentOut
 
 
+class DocumentListOut(BaseModel):
+    """文档库列表：筛选后的分页结果。"""
+
+    items: list[DocumentOut]
+    total: int
+    page: int
+    size: int
+
+
 class LabResultOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -191,6 +200,9 @@ class LabResultOut(BaseModel):
     review_status: str
     page_no: int
     bbox: list[float] | None
+    confirmed_by: str | None = None
+    confirmed_at: datetime | None = None
+    original_value: dict | None = None
 
 
 class LabResultPatch(BaseModel):
@@ -201,6 +213,8 @@ class LabResultPatch(BaseModel):
     ref_high: float | None = None
     flag: Literal["normal", "high", "low", "unknown"] | None = None
     measured_at: date | None = None
+    # 逐项处置：confirmed=接受（含修改后接受）、pending=恢复待确认、rejected=忽略
+    review_status: Literal["pending", "confirmed", "rejected"] | None = None
 
     @model_validator(mode="after")
     def _at_least_one(self) -> LabResultPatch:
@@ -224,10 +238,39 @@ class DocumentDetailOut(BaseModel):
     pending_count: int
 
 
+class SeriesPointOut(BaseModel):
+    measured_at: date
+    value_num: float
+    value_text: str
+    flag: str
+    document_id: str
+    page_no: int | None = None
+
+
+class SeriesOut(BaseModel):
+    """一个指标在**同一单位**下的时间序列；跨单位不合并。"""
+
+    analyte_id: str
+    analyte_name: str
+    unit: str | None
+    ref_low: float | None
+    ref_high: float | None
+    member_id: str | None = None
+    member_name: str | None = None
+    points: list[SeriesPointOut]
+
+
 class AskIn(BaseModel):
-    member_id: str = Field(min_length=1, max_length=64)
+    member_id: str | None = Field(default=None, max_length=64)
+    member_scope: Literal["self", "all"] = "self"
     question: str = Field(min_length=1, max_length=500)
     conversation_id: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def _single_member_needs_id(self) -> AskIn:
+        if self.member_scope == "self" and not self.member_id:
+            raise ValueError("按单个成员提问时必须提供 member_id")
+        return self
 
 
 class CitationOut(BaseModel):
@@ -239,6 +282,7 @@ class CitationOut(BaseModel):
     title: str
     snippet: str
     unconfirmed: bool = False
+    member_name: str | None = None
 
 
 class AskOut(BaseModel):
@@ -251,6 +295,8 @@ class AskOut(BaseModel):
     latency_ms: int
     conversation_id: str | None = None
     context_note: str | None = None
+    member_scope: Literal["self", "all"] = "self"
+    series: list[SeriesOut] = Field(default_factory=list)
 
 
 # ---------- M2：提醒 ----------
@@ -330,23 +376,6 @@ class LatestValueOut(BaseModel):
     measured_at: date | None
     document_id: str
     page_no: int
-
-
-class SeriesPointOut(BaseModel):
-    measured_at: date
-    value_num: float
-    value_text: str
-    flag: str
-    document_id: str
-
-
-class SeriesOut(BaseModel):
-    analyte_id: str
-    analyte_name: str
-    unit: str | None
-    ref_low: float | None
-    ref_high: float | None
-    points: list[SeriesPointOut]
 
 
 class TimelineItemOut(BaseModel):

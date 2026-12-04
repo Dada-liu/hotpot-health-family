@@ -165,6 +165,11 @@ async function logout() {
   await session.logout();
   router.push({ name: "login" });
 }
+
+async function logoutAll() {
+  await session.logoutAll();
+  router.push({ name: "login" });
+}
 </script>
 
 <template>
@@ -295,6 +300,9 @@ async function logout() {
           <p class="account__role">{{ roleLabel }}</p>
           <button class="btn btn--quiet-danger btn--sm account__logout" type="button" @click="logout">
             退出登录
+          </button>
+          <button class="btn btn--ghost btn--sm account__logout" type="button" @click="logoutAll">
+            登出所有设备
           </button>
         </div>
       </div>

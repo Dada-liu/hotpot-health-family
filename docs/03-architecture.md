@@ -382,7 +382,7 @@ M5 实装：只有第一条（JSON 结构化日志）落地；`ingest_run`、`qa
 | A14 | §5.3 提醒 | worker 30s 轮询 | 请求触发 sweep | 文档已修改（和代码对齐）。见 07 §12 |
 | A15 | §6 部署 | 8 个服务 | compose 只有 db/api/web | 文档已修改（和代码对齐）。见 §6 末尾注 |
 | A16 | §7 性能预算 | 20 万 chunk、P95 8s 等 | 未压测；当前单家庭千级 chunk | 文档保持不变（待修改代码）。NFR-04 达标前不对外宣称这些数字 |
-| A17 | §9 可观测 | `ingest_run` + `qa_trace` + `/metrics` | 只有结构化日志与 `audit_log` | 文档保持不变（待修改代码）。没有候选分数，召回失败无法复盘 |
+| A17 | §9 可观测 | `ingest_run` + `qa_trace` + `/metrics` | `ingest_run` 记解析质量；`qa_trace` 记候选分数、引用与降级（保留 30 天）；`/metrics` 未做 | 部分代码已实现。Prometheus 指标等有监控需求再加 |
 | A18 | 模块表 | 未列 `settings` | 新增 `app/settings`（配置合并、健康检查、重建索引） | 文档已修改（和代码对齐）：补模块行与 `api / qa → settings → store` 依赖 |
 
 v1 实际建表清单与未建表见 [06-data-model-and-api.md](06-data-model-and-api.md) 第 2.8 节。

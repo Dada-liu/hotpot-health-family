@@ -18,11 +18,18 @@ const props = defineProps<{
 const emit = defineEmits<{ (event: "error"): void }>();
 
 const failed = ref(false);
+const zoom = ref(1);
+const rotate = ref(0);
+
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 3;
 
 watch(
   () => props.url,
   () => {
     failed.value = false;
+    zoom.value = 1;
+    rotate.value = 0;
   },
 );
 
@@ -30,7 +37,20 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-/** bbox 用 PDF 点坐标（左上原点），换算成百分比，随图片宽度自适应。 */
+function zoomBy(delta: number) {
+  zoom.value = clamp(Math.round((zoom.value + delta) * 10) / 10, ZOOM_MIN, ZOOM_MAX);
+}
+
+function turn(delta: number) {
+  rotate.value = (rotate.value + delta + 360) % 360;
+}
+
+function reset() {
+  zoom.value = 1;
+  rotate.value = 0;
+}
+
+/** bbox 用 PDF 点坐标（左上原点），换算成百分比，随图片与整体缩放/旋转一起变换。 */
 const overlayBoxes = computed(() =>
   (props.boxes ?? []).map((item) => {
     const x0 = clamp(item.bbox[0], 0, props.widthPt);
@@ -51,32 +71,77 @@ const overlayBoxes = computed(() =>
 </script>
 
 <template>
-  <div class="pdf-stage">
-    <div
-      class="pdf-page"
-      :style="{ aspectRatio: `${widthPt} / ${heightPt}` }"
-      :aria-busy="!failed"
-    >
-      <img
-        v-if="!failed"
-        :src="url"
-        alt="报告原文这一页"
-        class="pdf-page__image"
-        @error="
-          failed = true;
-          emit('error');
-        "
-      />
-      <p v-else class="pdf-page__fallback">这一页暂时打不开，可以稍后重试。</p>
+  <div class="pdf-wrap">
+    <div class="pdf-controls" role="toolbar" aria-label="查看原文">
+      <button class="btn btn--sm" type="button" :disabled="zoom <= ZOOM_MIN" @click="zoomBy(-0.2)">
+        缩小
+      </button>
+      <span class="pdf-controls__zoom">{{ Math.round(zoom * 100) }}%</span>
+      <button class="btn btn--sm" type="button" :disabled="zoom >= ZOOM_MAX" @click="zoomBy(0.2)">
+        放大
+      </button>
+      <button class="btn btn--sm" type="button" @click="turn(90)">旋转 90°</button>
+      <button class="btn btn--ghost btn--sm" type="button" @click="reset">复位</button>
+    </div>
 
-      <span
-        v-for="box in overlayBoxes"
-        :key="box.id"
-        class="pdf-box"
-        :class="{ 'is-active': box.id === props.activeId }"
-        :style="box.style"
-        :title="box.label"
-      ></span>
+    <div class="pdf-stage">
+      <div
+        class="pdf-page"
+        :style="{
+          aspectRatio: `${widthPt} / ${heightPt}`,
+          transform: `scale(${zoom}) rotate(${rotate}deg)`,
+        }"
+        :aria-busy="!failed"
+      >
+        <img
+          v-if="!failed"
+          :src="url"
+          alt="报告原文这一页"
+          class="pdf-page__image"
+          @error="
+            failed = true;
+            emit('error');
+          "
+        />
+        <p v-else class="pdf-page__fallback">这一页暂时打不开，可以稍后重试。</p>
+
+        <span
+          v-for="box in overlayBoxes"
+          :key="box.id"
+          class="pdf-box"
+          :class="{ 'is-active': box.id === props.activeId }"
+          :style="box.style"
+          :title="box.label"
+        ></span>
+      </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.pdf-wrap {
+  display: grid;
+  gap: 8px;
+}
+
+.pdf-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.pdf-page {
+  transform-origin: top center;
+  transition: transform 140ms ease-out;
+}
+
+.pdf-controls__zoom {
+  min-width: 44px;
+  font-size: 12px;
+  color: var(--ink-3);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+</style>

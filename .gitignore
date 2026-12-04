@@ -12,3 +12,5 @@ data/
 *.log
 eval/reports/*.json
 !eval/reports/.gitkeep
+
+.workbuddy/

@@ -35,6 +35,7 @@ def _issue_session(request: Request, response: Response, user: AppUser) -> str:
     request.session.clear()
     request.session["uid"] = user.id
     request.session["hh"] = user.household_id
+    request.session["epoch"] = user.session_epoch
     csrf_token = new_csrf_token()
     response.set_cookie(
         CSRF_COOKIE,
@@ -162,6 +163,32 @@ def login(
 
 @router.post("/logout", status_code=204)
 def logout(request: Request, response: Response) -> Response:
+    request.session.clear()
+    response.delete_cookie(SESSION_COOKIE)
+    response.delete_cookie(CSRF_COOKIE)
+    return Response(status_code=204)
+
+
+@router.post("/logout-all", status_code=204)
+def logout_all(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_session),
+    user: AppUser = Depends(current_user),
+) -> Response:
+    """吊销该账号在所有设备上的会话：纪元 +1，旧 Cookie 立即失效。"""
+    user.session_epoch += 1
+    record(
+        db,
+        action="auth.logout_all",
+        household_id=user.household_id,
+        actor_id=user.id,
+        target_type="app_user",
+        target_id=user.id,
+        detail={"session_epoch": user.session_epoch},
+        request=request,
+    )
+    db.commit()
     request.session.clear()
     response.delete_cookie(SESSION_COOKIE)
     response.delete_cookie(CSRF_COOKIE)

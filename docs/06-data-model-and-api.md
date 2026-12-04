@@ -25,7 +25,7 @@ household 1─n job
 household 1─n audit_log
 ```
 
-上图是**目标模型**。v1 实际只有 17 张表；`clinical_event/medication/cost_item/invoice/job/ingest_run/qa_trace/message_citation` 未建，清单与处理方式见第 2.8 节。
+上图是**目标模型**。v1 实际有 19 张表；`clinical_event/medication/cost_item/invoice/job/message_citation` 未建，清单与处理方式见第 2.8 节。
 
 设计取舍：
 
@@ -173,6 +173,9 @@ CREATE TABLE lab_result (
   confidence    real NOT NULL DEFAULT 0.5,
   review_status text NOT NULL DEFAULT 'pending',   -- pending/confirmed/rejected（代码约束）
   source_text   text NOT NULL,                     -- 原始行文本，供引用核验
+  confirmed_by  text,                              -- 谁确认/忽略的
+  confirmed_at  timestamptz,
+  original_value jsonb,                            -- 首次人工修改前的值
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX lr_member_analyte ON lab_result (household_id, member_id, analyte_id, document_id);
@@ -181,7 +184,7 @@ CREATE INDEX lr_doc ON lab_result (document_id);
 
 与目标设计的差异（决策：文档已修改（和代码对齐））：
 
-- `raw_name/raw_value/unit_raw/unit_norm/ref_raw/ref_text/ref_by_sex/flag_source/row_no/block_id/chunk_id/original_value/specimen` 均未建；`analyte_name` 即规范名，`unit` 即原文单位，`value_text` 即原值文本。
+- `raw_name/raw_value/unit_raw/unit_norm/ref_raw/ref_text/ref_by_sex/flag_source/row_no/block_id/chunk_id/specimen` 均未建；`analyte_name` 即规范名，`unit` 即原文单位，`value_text` 即原值文本。`original_value` 已建，只存首次人工修改前的快照。
 - `flag` 域是 `high/low/normal/unknown`，不是 `H/L/N`；`flag_source` 不存在（原文 ↑/↓ 只留在 `source_text`）。
 - `member_id` 没有外键（删除成员时由 `purge_member` 显式清文档，级联删除 lab_result）。
 - `review_status` 没有 `auto`：所有新抽取行都是 `pending`。
@@ -490,11 +493,11 @@ CREATE TABLE app_setting (
 - 迁移：`0005_m4_app_setting`（upgrade 建表；downgrade 删表，无数据损失之外的状态）。
 - 不存明文密钥：第一版本地 Ollama 无 key；后续如需 `api_key`，必须用 `secret_key` 加密存储，GET 只返回 `has_key`。
 
-## 2.8 v1 实际表与未建表（迁移 0001–0006）
+## 2.8 v1 实际表与未建表（迁移 0001–0008）
 
-v1（M0–M5）实际建了 **17 张表**：
+v1（M0–M5）实际建了 **19 张表**：
 
-`household`、`app_user`、`member`、`document`、`document_page`、`block`、`chunk_parent`、`chunk`、`analyte`、`lab_result`、`reminder`、`occurrence`、`delivery`、`conversation`、`message`、`app_setting`、`audit_log`。
+`household`、`app_user`、`member`、`document`、`document_page`、`block`、`chunk_parent`、`chunk`、`analyte`、`lab_result`、`reminder`、`occurrence`、`delivery`、`conversation`、`message`、`app_setting`、`audit_log`、`qa_trace`、`ingest_run`。
 
 契约里出现、但**没有建**的表，以及怎么处理：
 
@@ -502,8 +505,6 @@ v1（M0–M5）实际建了 **17 张表**：
 | --- | --- | --- |
 | `clinical_event` / `medication` / `cost_item` / `invoice` | 就诊时间线、用药、费用、发票类问题无法结构化回答 | 文档保持不变（待修改代码）。触发条件：这些类别进评测集或用户明确要求 |
 | `job` | 无异步队列；上传同步执行，进程崩溃时该次导入失败需重传 | 文档已修改（和代码对齐）（单进程）。多实例或并发导入 > 3 时补 |
-| `ingest_run` | 无解析质量统计 | 文档保持不变（待修改代码）。见 04 §9 |
-| `qa_trace` | 无候选/分数/引用校验 trace，召回失败不可复盘 | 文档保持不变（待修改代码）。见 03 §9 |
 | `message_citation` | 引用只随响应返回，不落库；刷新后无法回看某条答案的引用 | 文档保持不变（待修改代码）。当前 `message` 只存正文与 intent |
 
 `chunk` 的实际列也没有 `sparse` 与 `tsv`（见 2.4 的 M1.1 / M3 注记）；`chunk_parent` 与 `chunk` 的 `heading_path` 存在但恒为 `[]`。
@@ -525,20 +526,24 @@ v1（M0–M5）实际建了 **17 张表**：
 | --- | --- | --- |
 | POST | `/auth/bootstrap` | 首次初始化家庭与 owner（仅一次，重复 409 `already_initialized`） |
 | POST | `/auth/login` | 邮箱 + 密码，返回会话 Cookie |
-| POST | `/auth/logout` | 注销 |
+| POST | `/auth/logout` | 注销当前会话 |
+| POST | `/auth/logout-all` | 吊销该账号全部会话（`session_epoch + 1`） |
 | GET | `/auth/me` | 当前用户、角色、可访问成员 |
 | GET/POST | `/members` | 列表 / 新建 |
 | GET/PATCH/DELETE | `/members/{id}` | 详情 / 修改 / 删除（二次确认，级联） |
 | GET | `/members/{id}/overview` | 概览：`latest[]`、`series[]`、`timeline[]`、`document_count`、`pending_count` |
 | POST | `/documents` | 上传（multipart，`member_id` + 单文件） |
-| GET | `/documents` | 列表，仅支持 `member_id` 过滤 |
+| GET | `/documents` | 列表，支持 `member_id, doc_type, from, to, q, page, size`；返回 `{items,total,page,size}` |
+| GET | `/documents/trash` | 回收站（7 天内软删除的文档） |
 | GET | `/documents/{id}` | 元数据 + 状态 + 页面尺寸 + 待确认数量 |
 | GET | `/documents/{id}/file` | 原件（PDF），支持 `Range` |
 | GET | `/documents/{id}/pages/{n}.png` | 页面渲染图（缓存） |
-| PATCH | `/documents/{id}/results/{result_id}` | 修改单条指标（`value_text/unit/ref_low/ref_high`） |
+| PATCH | `/documents/{id}/results/{result_id}` | 修改单条指标，或 `review_status=confirmed/rejected/pending` 逐项处置 |
 | POST | `/documents/{id}/confirm` | 整份确认待确认指标 |
-| DELETE | `/documents/{id}` | 删除（真删 + 审计） |
-| POST | `/qa/ask` | 一次性 JSON 问答（无 SSE） |
+| DELETE | `/documents/{id}` | 软删除进回收站（7 天）+ 审计 |
+| POST | `/documents/{id}/restore` | 从回收站恢复 |
+| DELETE | `/documents/{id}/purge` | 彻底删除（仅回收站内文档） |
+| POST | `/qa/ask` | 一次性 JSON 问答（无 SSE）；`member_scope=self/all`，返回 `series` |
 | GET/POST | `/reminders` | 规则列表（含未来 5 次）/ 新建 |
 | PATCH/DELETE | `/reminders/{id}` | 改规则 / 删除 |
 | GET | `/notifications` | 已投递提醒流（`sent`/`missed`），触发 sweep |

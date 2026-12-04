@@ -122,12 +122,19 @@ def _terms(question: str, dictionary: AnalyteDict) -> list[str]:
 
 
 def lexical_hits(
-    db: Session, household_id: str, member_id: str, question: str, limit: int = 20
+    db: Session,
+    household_id: str,
+    member_id: str | None,
+    question: str,
+    limit: int = 20,
+    *,
+    member_ids: list[str] | None = None,
 ) -> list[ChunkHit]:
     terms = _terms(question, AnalyteDict.load(db))
+    scope = member_ids or ([member_id] if member_id else [])
     stmt = select(Chunk).join(Document, Document.id == Chunk.document_id).where(
         Chunk.household_id == household_id,
-        Chunk.member_id == member_id,
+        Chunk.member_id.in_(scope),
         Chunk.is_current.is_(True),
         Document.deleted_at.is_(None),
     )
@@ -151,11 +158,13 @@ def lexical_hits(
 def dense_hits(
     db: Session,
     household_id: str,
-    member_id: str,
+    member_id: str | None,
     question: str,
     embedder: OllamaClient,
     limit: int = K_DENSE,
     model_rev: str | None = None,
+    *,
+    member_ids: list[str] | None = None,
 ) -> list[ChunkHit]:
     """向量召回。过滤条件全部下推 SQL；dense IS NOT NULL 才有向量可比。
 
@@ -164,6 +173,7 @@ def dense_hits(
     """
     vector = embedder.embed([question], dims=1024)[0]
     rev = model_rev or embedder.embed_model_rev
+    scope = member_ids or ([member_id] if member_id else [])
     # HNSW 召回参数：ef_search 越大召回越全、扫描越多（docs/05 第 10 节）
     db.execute(text(f"SET LOCAL hnsw.ef_search = {EF_SEARCH}"))
     distance = Chunk.dense.cosine_distance(vector)
@@ -172,7 +182,7 @@ def dense_hits(
         .join(Document, Document.id == Chunk.document_id)
         .where(
             Chunk.household_id == household_id,
-            Chunk.member_id == member_id,
+            Chunk.member_id.in_(scope),
             Chunk.is_current.is_(True),
             Document.deleted_at.is_(None),
             Chunk.dense.is_not(None),
@@ -236,12 +246,13 @@ def rrf_fuse(rankings: list[tuple[list[ChunkHit], float]], k: int = RRF_K) -> li
 def hybrid_hits(
     db: Session,
     household_id: str,
-    member_id: str,
+    member_id: str | None,
     question: str,
     *,
     embedder: OllamaClient | None = None,
     config: EffectiveConfig | None = None,
     limit: int | None = None,
+    member_ids: list[str] | None = None,
 ) -> RetrievalResult:
     """字面 + 向量双路召回，RRF 融合取前 limit。向量不可用退回纯字面并标降级。
 
@@ -258,7 +269,9 @@ def hybrid_hits(
     final_limit = limit or cfg.values.rerank.candidate_k
 
     degradations: list[str] = []
-    lexical = lexical_hits(db, household_id, member_id, question, limit=retrieval.lexical_k)
+    lexical = lexical_hits(
+        db, household_id, member_id, question, limit=retrieval.lexical_k, member_ids=member_ids
+    )
     rankings: list[tuple[list[ChunkHit], float]] = [(lexical, W_LEXICAL)]
     used_dense = False
     try:
@@ -271,6 +284,7 @@ def hybrid_hits(
             client,
             limit=retrieval.dense_k,
             model_rev=cfg.values.embed.model,
+            member_ids=member_ids,
         )
         rankings.append((dense, W_DENSE))
         used_dense = True
@@ -343,16 +357,23 @@ def _embedder() -> OllamaClient:
 
 
 def lab_rows(
-    db: Session, household_id: str, member_id: str, analyte_ids: list[str], limit: int = 20
+    db: Session,
+    household_id: str,
+    member_id: str | None,
+    analyte_ids: list[str],
+    limit: int = 20,
+    *,
+    member_ids: list[str] | None = None,
 ) -> list[LabResult]:
     if not analyte_ids:
         return []
+    scope = member_ids or ([member_id] if member_id else [])
     stmt = (
         select(LabResult)
         .join(Document, Document.id == LabResult.document_id)
         .where(
             LabResult.household_id == household_id,
-            LabResult.member_id == member_id,
+            LabResult.member_id.in_(scope),
             Document.deleted_at.is_(None),
             LabResult.analyte_id.in_(analyte_ids),
             LabResult.review_status != "rejected",

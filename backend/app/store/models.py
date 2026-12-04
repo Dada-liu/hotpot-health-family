@@ -54,6 +54,8 @@ class AppUser(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     failed_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 会话纪元：登出全部会话时 +1，旧 Cookie 里的 epoch 对不上即失效。
+    session_epoch: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -229,6 +231,10 @@ class LabResult(Base):
     confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.5)
     review_status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     source_text: Mapped[str] = mapped_column(Text, nullable=False)
+    # 逐项确认记录：谁在什么时候确认的，以及人工修改前的原值（只存一次）。
+    confirmed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    original_value: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -366,6 +372,58 @@ class AuditLog(Base):
     target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     detail: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)
     ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class QaTrace(Base):
+    """一次问答的可复盘记录：候选、分数、引用与降级，不存答案正文。
+
+    只保留 30 天（docs/09 第 6 节）；清理由请求触发的 purge 完成。
+    """
+
+    __tablename__ = "qa_trace"
+    __table_args__ = (Index("qa_trace_household_idx", "household_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    household_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    member_scope: Mapped[str] = mapped_column(String(64), nullable=False)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    intent: Mapped[str] = mapped_column(String(32), nullable=False)
+    degraded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    candidates: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    citations: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class IngestRun(Base):
+    """一次解析的运行记录：用于统计解析质量（docs/04 第 9 节）。
+
+    只记计数与耗时，不存正文。
+    """
+
+    __tablename__ = "ingest_run"
+    __table_args__ = (Index("ingest_run_doc_idx", "document_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("document.id", ondelete="CASCADE"), nullable=False
+    )
+    household_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    parser: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    parser_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    char_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    lab_rows: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    avg_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

@@ -1,18 +1,20 @@
-"""文档：上传、列表、详情、原文、指标确认、删除。"""
+"""文档：上传、筛选列表、详情、原文、逐项确认、回收站。"""
 
 from __future__ import annotations
 
 import hashlib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import can_access_member, current_user
 from app.api.schemas import (
     DocumentDetailOut,
+    DocumentListOut,
     DocumentOut,
     DocumentUploadOut,
     LabResultOut,
@@ -26,20 +28,55 @@ from app.core.errors import AppError
 from app.core.ids import new_id
 from app.ingest.image import IMAGE_KINDS, images_to_pdf, sniff_kind
 from app.ingest.pipeline import ingest_document
-from app.store.models import AppUser, Document, DocumentPage, LabResult, Member
+from app.store.models import AppUser, Chunk, Document, DocumentPage, LabResult, Member
 from app.store.purge import purge_document
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
+TRASH_DAYS = 7
+DOC_TYPES = {
+    "exam_report",
+    "lab_report",
+    "outpatient_note",
+    "discharge_summary",
+    "imaging_report",
+    "prescription",
+    "billing",
+    "invoice",
+    "vaccine",
+    "other",
+}
 
-def _get_document(db: Session, user: AppUser, document_id: str) -> Document:
+
+def _get_document(
+    db: Session, user: AppUser, document_id: str, *, include_deleted: bool = False
+) -> Document:
     document = db.get(Document, document_id)
-    if document is None or document.deleted_at is not None:
+    if document is None or (document.deleted_at is not None and not include_deleted):
         raise AppError("not_found", "文档不存在", status_code=404)
     member = db.get(Member, document.member_id)
     if member is None or not can_access_member(db, user, member):
         raise AppError("not_found", "文档不存在", status_code=404)
     return document
+
+
+def purge_expired_trash(db: Session, household_id: str) -> int:
+    """彻底清理超过 7 天的回收站文档；请求内触发，不依赖常驻任务。"""
+    cutoff = datetime.now(UTC) - timedelta(days=TRASH_DAYS)
+    expired = list(
+        db.scalars(
+            select(Document).where(
+                Document.household_id == household_id,
+                Document.deleted_at.is_not(None),
+                Document.deleted_at < cutoff,
+            )
+        )
+    )
+    for document in expired:
+        purge_document(db, document)
+    if expired:
+        db.commit()
+    return len(expired)
 
 
 def _storage_path(household_id: str, sha256: str, suffix: str) -> Path:
@@ -57,23 +94,88 @@ def _pdf_page_count(pdf_bytes: bytes) -> int:
         raise AppError("unsupported_media", "PDF 无法读取", status_code=415) from exc
 
 
-@router.get("", response_model=list[DocumentOut])
+@router.get("", response_model=DocumentListOut)
 def list_documents(
     member_id: str | None = None,
+    doc_type: str | None = None,
+    from_: str | None = Query(default=None, alias="from"),
+    to: str | None = None,
+    q: str | None = None,
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_session),
     user: AppUser = Depends(current_user),
-) -> list[DocumentOut]:
-    stmt = select(Document).where(
-        Document.household_id == user.household_id, Document.deleted_at.is_(None)
-    )
+) -> DocumentListOut:
+    purge_expired_trash(db, user.household_id)
+    conditions = [
+        Document.household_id == user.household_id,
+        Document.deleted_at.is_(None),
+    ]
     if member_id:
         member = db.get(Member, member_id)
         if member is None or not can_access_member(db, user, member):
             raise AppError("not_found", "成员不存在", status_code=404)
-        stmt = stmt.where(Document.member_id == member_id)
+        conditions.append(Document.member_id == member_id)
     elif user.role == "member":
-        stmt = stmt.where(Document.member_id == user.member_id)
-    stmt = stmt.order_by(Document.doc_date.desc().nullslast(), Document.created_at.desc())
+        conditions.append(Document.member_id == user.member_id)
+
+    if doc_type:
+        if doc_type not in DOC_TYPES:
+            raise AppError("invalid_argument", "不支持的文件类型筛选", status_code=400)
+        conditions.append(Document.doc_type == doc_type)
+    for raw, op in ((from_, "ge"), (to, "le")):
+        if not raw:
+            continue
+        try:
+            parsed = datetime.strptime(raw, "%Y-%m-%d").date()
+        except ValueError as exc:
+            raise AppError("invalid_argument", "日期格式应为 YYYY-MM-DD", status_code=400) from exc
+        conditions.append(
+            Document.doc_date >= parsed if op == "ge" else Document.doc_date <= parsed
+        )
+    if q:
+        keyword = f"%{q.strip()}%"
+        if keyword != "%%":
+            conditions.append(
+                or_(
+                    Document.org.ilike(keyword),
+                    Document.id.in_(
+                        select(Chunk.document_id).where(Chunk.text.ilike(keyword))
+                    ),
+                )
+            )
+
+    total = db.scalar(select(func.count()).select_from(Document).where(*conditions)) or 0
+    stmt = (
+        select(Document)
+        .where(*conditions)
+        .order_by(Document.doc_date.desc().nullslast(), Document.created_at.desc())
+        .offset((page - 1) * size)
+        .limit(size)
+    )
+    items = [DocumentOut.model_validate(item) for item in db.scalars(stmt)]
+    return DocumentListOut(items=items, total=total, page=page, size=size)
+
+
+@router.get("/trash", response_model=list[DocumentOut])
+def list_trash(
+    db: Session = Depends(get_session),
+    user: AppUser = Depends(current_user),
+) -> list[DocumentOut]:
+    """回收站：只列本家庭、仍在 7 天保留期内的文档。"""
+    purge_expired_trash(db, user.household_id)
+    conditions = [
+        Document.household_id == user.household_id,
+        Document.deleted_at.is_not(None),
+    ]
+    if user.role == "member":
+        conditions.append(Document.member_id == user.member_id)
+    stmt = (
+        select(Document)
+        .where(*conditions)
+        .order_by(Document.deleted_at.desc())
+        .limit(100)
+    )
     return [DocumentOut.model_validate(item) for item in db.scalars(stmt)]
 
 
@@ -89,6 +191,7 @@ async def upload_document(
     if user.role == "viewer":
         raise AppError("forbidden_role", "只读协作者不能导入文档", status_code=403)
 
+    purge_expired_trash(db, user.household_id)
     member = db.get(Member, member_id)
     if member is None or not can_access_member(db, user, member):
         raise AppError("not_found", "成员不存在", status_code=404)
@@ -285,39 +388,85 @@ def patch_result(
     db: Session = Depends(get_session),
     user: AppUser = Depends(current_user),
 ) -> LabResultOut:
+    """校正或处置单条指标：接受、修改后接受、忽略、恢复待确认。"""
     if user.role == "viewer":
         raise AppError("forbidden_role", "只读协作者不能修改识别结果", status_code=403)
-    _get_document(db, user, document_id)
+    document = _get_document(db, user, document_id)
     result = db.get(LabResult, result_id)
     if result is None or result.document_id != document_id:
         raise AppError("not_found", "指标记录不存在", status_code=404)
 
     data = payload.model_dump(exclude_unset=True)
+    decision = data.pop("review_status", None)
+    if data and result.original_value is None:
+        # 只留第一次人工修改前的值，便于统计"哪类模板最容易错"。
+        result.original_value = {
+            key: getattr(result, key)
+            for key in ("analyte_name", "value_text", "unit", "ref_low", "ref_high", "flag")
+        }
     for key, value in data.items():
         setattr(result, key, value)
     if "value_text" in data:
         result.value_num = _to_number(str(data["value_text"]))
-    if result.value_num is None or result.ref_low is None or result.ref_high is None:
-        # 区间或数值缺失时不能保留旧判定（产品红线，docs/04 第 6.1 节）。
-        result.flag = "unknown"
-    elif result.value_num > result.ref_high:
-        result.flag = "high"
-    elif result.value_num < result.ref_low:
-        result.flag = "low"
-    else:
-        result.flag = "normal"
+    if data and "flag" not in data:
+        if result.value_num is None or result.ref_low is None or result.ref_high is None:
+            # 区间或数值缺失时不能保留旧判定（产品红线，docs/04 第 6.1 节）。
+            result.flag = "unknown"
+        elif result.value_num > result.ref_high:
+            result.flag = "high"
+        elif result.value_num < result.ref_low:
+            result.flag = "low"
+        else:
+            result.flag = "normal"
+        # 人工改过即视为已接受，避免"改了但仍是待确认"的悬空状态。
+        decision = decision or "confirmed"
+
+    if decision == "confirmed":
+        result.review_status = "confirmed"
+        result.confirmed_by = user.id
+        result.confirmed_at = datetime.now(UTC)
+    elif decision == "rejected":
+        result.review_status = "rejected"
+        result.confirmed_by = user.id
+        result.confirmed_at = datetime.now(UTC)
+    elif decision == "pending":
+        result.review_status = "pending"
+        result.confirmed_by = None
+        result.confirmed_at = None
+
+    _refresh_document_review(db, document)
     record(
         db,
-        action="review.confirm",
+        action="review.confirm" if decision == "confirmed" else "review.update",
         household_id=user.household_id,
         actor_id=user.id,
         target_type="lab_result",
         target_id=result.id,
-        detail={"document_id": document_id, "fields": sorted(data.keys())},
+        detail={
+            "document_id": document_id,
+            "fields": sorted(data.keys()),
+            "decision": decision,
+        },
         request=request,
     )
     db.commit()
     return LabResultOut.model_validate(result)
+
+
+def _refresh_document_review(db: Session, document: Document) -> None:
+    counts = dict(
+        db.execute(
+            select(LabResult.review_status, func.count())
+            .where(LabResult.document_id == document.id)
+            .group_by(LabResult.review_status)
+        ).all()
+    )
+    if counts.get("pending"):
+        document.review_status = "pending"
+    elif counts:
+        document.review_status = "confirmed"
+    else:
+        document.review_status = "none"
 
 
 @router.post("/{document_id}/confirm", response_model=DocumentDetailOut)
@@ -338,9 +487,13 @@ def confirm_document(
     db.execute(
         update(LabResult)
         .where(LabResult.document_id == document.id, LabResult.review_status == "pending")
-        .values(review_status="confirmed")
+        .values(
+            review_status="confirmed",
+            confirmed_by=user.id,
+            confirmed_at=datetime.now(UTC),
+        )
     )
-    document.review_status = "confirmed"
+    _refresh_document_review(db, document)
     record(
         db,
         action="review.confirm",
@@ -362,9 +515,11 @@ def delete_document(
     db: Session = Depends(get_session),
     user: AppUser = Depends(current_user),
 ) -> Response:
+    """软删除进回收站：7 天内可恢复，到期后由请求触发的清理彻底删除。"""
     if user.role == "viewer":
         raise AppError("forbidden_role", "只读协作者不能删除文档", status_code=403)
     document = _get_document(db, user, document_id)
+    document.deleted_at = datetime.now(UTC)
     record(
         db,
         action="document.delete",
@@ -372,7 +527,65 @@ def delete_document(
         actor_id=user.id,
         target_type="document",
         target_id=document.id,
-        detail={"member_id": document.member_id, "page_count": document.page_count},
+        detail={
+            "member_id": document.member_id,
+            "page_count": document.page_count,
+            "retention_days": TRASH_DAYS,
+        },
+        request=request,
+    )
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/{document_id}/restore", response_model=DocumentDetailOut)
+def restore_document(
+    document_id: str,
+    request: Request,
+    db: Session = Depends(get_session),
+    user: AppUser = Depends(current_user),
+) -> DocumentDetailOut:
+    if user.role == "viewer":
+        raise AppError("forbidden_role", "只读协作者不能恢复文档", status_code=403)
+    document = _get_document(db, user, document_id, include_deleted=True)
+    if document.deleted_at is None:
+        raise AppError("state_conflict", "这份文档不在回收站", status_code=409)
+    document.deleted_at = None
+    record(
+        db,
+        action="document.restore",
+        household_id=user.household_id,
+        actor_id=user.id,
+        target_type="document",
+        target_id=document.id,
+        detail={"member_id": document.member_id},
+        request=request,
+    )
+    db.commit()
+    return get_document(document_id, db, user)
+
+
+@router.delete("/{document_id}/purge", status_code=204)
+def purge_trash_document(
+    document_id: str,
+    request: Request,
+    db: Session = Depends(get_session),
+    user: AppUser = Depends(current_user),
+) -> Response:
+    """回收站里的立即彻底删除；不可恢复。"""
+    if user.role == "viewer":
+        raise AppError("forbidden_role", "只读协作者不能删除文档", status_code=403)
+    document = _get_document(db, user, document_id, include_deleted=True)
+    if document.deleted_at is None:
+        raise AppError("state_conflict", "请先删除，再从回收站彻底删除", status_code=409)
+    record(
+        db,
+        action="document.purge",
+        household_id=user.household_id,
+        actor_id=user.id,
+        target_type="document",
+        target_id=document.id,
+        detail={"member_id": document.member_id},
         request=request,
     )
     purge_document(db, document)

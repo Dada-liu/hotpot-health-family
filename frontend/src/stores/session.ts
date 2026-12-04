@@ -48,5 +48,9 @@ export const useSessionStore = defineStore("session", {
       await request<void>("/auth/logout", { method: "POST" });
       this.user = null;
     },
+    async logoutAll() {
+      await request<void>("/auth/logout-all", { method: "POST" });
+      this.user = null;
+    },
   },
 });

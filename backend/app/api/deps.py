@@ -18,6 +18,10 @@ def current_user(request: Request, db: Session = Depends(get_session)) -> AppUse
     if user is None or user.status != "active":
         request.session.clear()
         raise AppError("unauthenticated", "会话已失效，请重新登录", status_code=401)
+    # 登出全部会话后，旧 Cookie 的 epoch 对不上，必须重新登录。
+    if request.session.get("epoch") != user.session_epoch:
+        request.session.clear()
+        raise AppError("unauthenticated", "会话已失效，请重新登录", status_code=401)
     return user
 
 

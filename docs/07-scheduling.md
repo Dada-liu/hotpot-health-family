@@ -25,7 +25,7 @@
 1. `occurrence(reminder_id, due_at)` 唯一 —— 同一次绝不重复生成。
 2. 只有 `status='active'` 的规则才展开。
 3. agent 生成的建议初始为 `status='proposed'`，**不展开、不投递**，直到用户确认。
-4. 删除规则级联删除 occurrence 与 delivery；删除文档时，由该文档派生的提醒一并删除（`source_document_id` 指向它的提醒，含 occurrence/delivery），用户手建的提醒不受影响。文档没了，提醒引用的原文与页码也不存在，保留会留下不可核验的提醒。
+4. 删除规则级联删除 occurrence 与 delivery；文档删除先进 7 天回收站，期间派生提醒保留（恢复文档后仍可用）；**彻底删除**时才删掉 `source_document_id` 指向它的提醒（含 occurrence/delivery），用户手建的提醒不受影响。
 
 ## 3. RRULE 语义
 
@@ -224,7 +224,7 @@ RETURNING o.id, o.reminder_id, o.due_at;
 | 规则修改只重算未来 pending | 完成 | 删除 `due_at >= now` 的 pending 后重新展开，历史与已完成不动 |
 | 浏览器通知（Web Push） | 未做 | 缺 VAPID / Service Worker / HTTPS；用顶部铃铛 60s 轮询替代 |
 | agent 建议提醒 + 冲突检测 | 未做 | 没有 LLM 读出院小结/处方；`source='agent'`、`status='proposed'` 与 `source_document_id/source_page` 字段已留 |
-| 删除文档 → 派生提醒 | 完成（M5） | 先删 `source_document_id` 指向该文档的提醒，再删文档；用户手建提醒保留 |
+| 删除文档 → 派生提醒 | 完成（M5） | 软删除期间保留提醒；`purge` 时先删 `source_document_id` 指向该文档的提醒，再删文档；用户手建提醒保留 |
 
 测试覆盖（`tests/integration/test_reminders.py`）：
 
@@ -235,7 +235,7 @@ RETURNING o.id, o.reminder_id, o.due_at;
 
 未覆盖：跨时区、夏令时、`BYDAY` 组合、missed 汇总——这些要么没有第二个时区，要么需要常驻调度才有意义。
 
-M5 删除语义修正（决策：代码已实现）：原实现依赖 `ON DELETE SET NULL`，删文档后提醒仍在但来源为空，与 `docs/01` 验收第 10 条和 AGENTS 的"派生提醒一并真删"冲突。现改为 `purge_document` 先删 `source_document_id = 文档 id` 的提醒，再删文档；`tests/integration/test_reminders.py::test_delete_document_removes_derived_reminders` 覆盖。`next_due` 也从 3 次改为 5 次，对齐 FR-18。
+M5 删除语义修正（决策：代码已实现）：原实现依赖 `ON DELETE SET NULL`，删文档后提醒仍在但来源为空，与 `docs/01` 验收第 10 条和 AGENTS 的"派生提醒一并真删"冲突。现在分两步：软删除进 7 天回收站时保留提醒（恢复后仍可用）；`purge_document` 彻底删除时先删 `source_document_id = 文档 id` 的提醒，再删文档。`tests/integration/test_reminders.py` 覆盖两种状态。`next_due` 也从 3 次改为 5 次，对齐 FR-18。
 
 ## 11. 验收
 

@@ -147,3 +147,70 @@ def test_structured_answer_covers_all_matched_analytes(
     for name in ("肌酐", "总胆固醇", "空腹血糖"):
         assert name in body["answer"], body["answer"]
     assert len(body["citations"]) >= 3
+
+
+def test_structured_answer_returns_series(
+    owner_client: TestClient, uploaded_doc: dict, owner_member: str
+) -> None:
+    """FR-16：结构化回答要带数值序列，前端才能画表和折线。"""
+    body = _ask(owner_client, owner_member, "肌酐是多少")
+    assert body["intent"] == "structured"
+    assert body["series"], body
+    glucose = next(item for item in body["series"] if item["analyte_name"] == "肌酐")
+    assert glucose["unit"] and "mol/L" in glucose["unit"]
+    assert glucose["ref_low"] == 57
+    assert glucose["ref_high"] == 97
+    assert glucose["points"][0]["value_num"] == 112
+    assert glucose["points"][0]["document_id"] == uploaded_doc["document_id"]
+    assert glucose["points"][0]["page_no"] == 1
+
+
+def test_family_scope_covers_all_members(
+    owner_client: TestClient, uploaded_doc: dict, owner_member: str
+) -> None:
+    """FR-11：全家范围要覆盖多个成员，并标注每条结论属于谁。"""
+    from tests.conftest import make_lab_pdf
+
+    second = owner_client.post(
+        "/api/members",
+        json={"name": "李秀兰", "relation": "母亲", "sex": "female", "birth_date": "1960-05-01"},
+    )
+    assert second.status_code == 201, second.text
+    second_id = second.json()["id"]
+
+    pdf = make_lab_pdf(
+        lines=[
+            "姓名：李秀兰    性别：女    年龄：66",
+            "检验日期：2026-02-10    科室：检验科",
+            "项目                结果        参考范围        单位",
+            "肌酐                96          57-97      μmol/L",
+            "建议：保持饮水。",
+        ],
+        title="示例市第一人民医院 复查报告",
+    )
+    uploaded = owner_client.post(
+        "/api/documents",
+        data={"member_id": second_id},
+        files={"file": ("second.pdf", pdf, "application/pdf")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+
+    response = owner_client.post(
+        "/api/qa/ask",
+        json={"member_scope": "all", "question": "肌酐是多少"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["member_scope"] == "all"
+    assert body["intent"] == "structured"
+    assert "王建国" in body["answer"] and "李秀兰" in body["answer"]
+    names = {item["member_name"] for item in body["citations"]}
+    assert {"王建国", "李秀兰"} <= names
+    groups = {item["member_name"] for item in body["series"]}
+    assert {"王建国", "李秀兰"} <= groups
+
+
+def test_self_scope_requires_member_id(owner_client: TestClient) -> None:
+    response = owner_client.post("/api/qa/ask", json={"question": "肌酐是多少"})
+    # 全局校验错误统一映射为 400 invalid_argument（见 core/errors.py）。
+    assert response.status_code == 400

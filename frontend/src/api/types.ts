@@ -89,6 +89,9 @@ export interface LabResult {
   bbox: number[] | null;
   confidence: number;
   review_status: "pending" | "confirmed" | "rejected";
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+  original_value: Record<string, unknown> | null;
 }
 
 export interface DocumentPage {
@@ -111,6 +114,23 @@ export interface DocumentUploadResult {
   document: DocumentSummary;
 }
 
+export interface DocumentList {
+  items: DocumentSummary[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export interface DocumentQuery {
+  memberId?: string;
+  docType?: string;
+  from?: string;
+  to?: string;
+  q?: string;
+  page?: number;
+  size?: number;
+}
+
 /* ---------- M1：问答 ---------- */
 
 export interface Citation {
@@ -122,6 +142,7 @@ export interface Citation {
   title: string;
   snippet: string;
   unconfirmed: boolean;
+  member_name: string | null;
 }
 
 export interface AskAnswer {
@@ -134,6 +155,8 @@ export interface AskAnswer {
   latency_ms: number;
   conversation_id: string | null;
   context_note: string | null;
+  member_scope: "self" | "all";
+  series: AnalyteSeries[];
 }
 
 /* ---------- M2：提醒 ---------- */
@@ -206,6 +229,7 @@ export interface SeriesPoint {
   value_text: string;
   flag: "high" | "low" | "normal" | "unknown";
   document_id: string;
+  page_no?: number | null;
 }
 
 export interface AnalyteSeries {
@@ -214,6 +238,8 @@ export interface AnalyteSeries {
   unit: string | null;
   ref_low: number | null;
   ref_high: number | null;
+  member_id?: string | null;
+  member_name?: string | null;
   points: SeriesPoint[];
 }
 

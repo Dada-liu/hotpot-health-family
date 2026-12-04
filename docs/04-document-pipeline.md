@@ -285,7 +285,7 @@ M5 实装：四类对象（`clinical_event/medication/cost_item/invoice`）都�
 
 待确认队列的排序：`low` 优先、异常指标优先、近期文档优先。一次确认会记 `confirmed_by/confirmed_at/original_value`，用于后续统计 "哪类模板最容易错"。
 
-M5 实装：**没有三档置信度**。凡是抽出的指标行一律 `review_status=pending`，文档 `review_status=pending`；没有 `auto`、`low`、`rejected` 分支。确认粒度是"整份文档一次确认"（`POST /documents/{id}/confirm`），另有逐行改值（`PATCH /documents/{id}/results/{id}`），但没有"逐项忽略/拒绝"，也不记 `confirmed_by/confirmed_at/original_value`。因此 FR-04 的"逐项接受 / 修改 / 忽略"只完成了前两项；「哪类模板最容易错」目前无数据可统计。
+M5 实装：**没有三档置信度**，抽出的指标行一律 `review_status=pending`。确认支持三种粒度：整份确认（`POST /documents/{id}/confirm`）、逐行改值（`PATCH /documents/{id}/results/{id}`）、逐项确认/忽略/恢复（同一 PATCH 传 `review_status`）。确认与忽略都会记 `confirmed_by/confirmed_at`，首次人工修改保存 `original_value`，可按模板统计"哪类最容易错"。
 
 ## 7. 分块（chunk）
 
@@ -415,7 +415,7 @@ M5 实装：第一条（真实样本召回/准确率）**未验收**——只有
 | # | 契约条目 | 契约要求 | 实装 | 怎么处理 |
 | --- | --- | --- | --- | --- |
 | B1 | §2 输入上限 | ≤ 25MB、≤ 300 页 | 两项都校验（超页数 413） | 无差异（已对齐） |
-| B2 | §2 输入与批量 | 本文 ≤ 25MB；FR-02 目标 ≤ 50MB、多选、批量 ≤ 20 | 25MB、单文件 | 文档已修改（和代码对齐）：25MB 是更严限制（同步解析控内存），批量还没做 |
+| B2 | §2 输入与批量 | 本文 ≤ 25MB；FR-02 目标 ≤ 50MB、多选、批量 ≤ 20 | 25MB；前端可一次选 ≤20 份，逐份调用单文件接口并显示每份结果 | 代码已实现（前端批量，后端仍单文件接口）。25MB 是更严限制 |
 | B3 | §3 状态机 | 六阶段 + confirmed/needs_review | `uploaded→parsed→indexed`（或 `needs_review`/`failed`） | 文档已修改（和代码对齐）。阶段边界合并，见 §3 注 |
 | B4 | §3 幂等 | 按 `document_id+stage+parser_version` 幂等 | 无 stage 记录；重复上传按 sha256 去重 | 文档保持不变（待修改代码）。重跑=重新导入 |
 | B5 | §4 分类 | 规则 + LLM；自动识别成员 | 纯规则；成员上传时手选 | 文档已修改（和代码对齐）。FR-03 的"自动识别成员"未做 |
@@ -427,11 +427,11 @@ M5 实装：第一条（真实样本召回/准确率）**未验收**——只有
 | B11 | §6.3 单位换算 | 6 组换算 + `unit_norm` | 不换算，原样保存 | 文档保持不变（待修改代码）。跨单位不合并、不算差值 |
 | B12 | §6.4 其他结构化 | 事件/用药/费用/发票 | 未抽取，表未建 | 文档保持不变（待修改代码） |
 | B13 | §6.5 置信度 | high/medium/low | 全部 pending | 文档已修改（和代码对齐）。见 §6.5 注 |
-| B14 | §6.5 逐项确认 | 接受/修改/忽略 + 确认记录 | 逐行改值 + 整份确认；无忽略、无确认人/时间/原值 | 文档保持不变（待修改代码）。FR-04 部分满足 |
+| B14 | §6.5 逐项确认 | 接受/修改/忽略 + 确认记录 | 支持逐项确认/忽略/恢复待确认；记 `confirmed_by/confirmed_at`，首次人工修改留 `original_value` | 代码已实现。整份确认仍保留 |
 | B15 | §7.1 分块 | 标题前缀、60 字重叠、按小节 parent | 单 parent、无前缀、无重叠 | 文档已修改（和代码对齐）。见 §7.1 注 |
 | B16 | §7.3 元数据 | `heading_path/block_ids/chunk_version` | `heading_path=[]`、无 `block_ids`、版本恒 1 | 文档已修改（和代码对齐）。见 §7.3 注 |
 | B17 | §8 嵌入 | bge-m3 dense + sparse + tsv | qwen3-embedding 0.6b dense | 文档已修改（和代码对齐）。见 06 §2.4 |
-| B18 | §9 质量门 | `ingest_run` 六项指标 | 未落库 | 文档保持不变（待修改代码） |
+| B18 | §9 质量门 | `ingest_run` 六项指标 | 每次解析落 `ingest_run`：页数、字符数、指标数、平均置信度、耗时、状态 | 代码已实现（迁移 0008） |
 | B19 | §11 验收 | 3 类真实样本各 ≥5 份 | 合成 fixture | 文档保持不变（待修改代码）（验收未完成） |
 
 已按契约实现的硬约束（不属于差异，列在此便于核对）：缺区间 `flag=unknown`、缺单位 `unit=NULL`、原文 `↑/↓` 不派生 flag、`bbox` 行级可高亮、扫描件落 `needs_review/need_ocr`、重复 `sha256` 不新建文档。
