@@ -357,7 +357,9 @@ def lab_rows(
             LabResult.analyte_id.in_(analyte_ids),
             LabResult.review_status != "rejected",
         )
-        .order_by(LabResult.measured_at.asc().nullslast(), LabResult.created_at.asc())
+        # 先按时间倒序截断，保证 limit 内一定包含最新记录；调用方需要时间升序时自行排序。
+        # 若按升序 limit，长病史或多指标会把最近一次挤掉，导致"最近一次"和"共 N 次"都错。
+        .order_by(LabResult.measured_at.desc().nullslast(), LabResult.created_at.desc())
         .limit(limit)
     )
     return list(db.scalars(stmt))

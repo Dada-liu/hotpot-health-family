@@ -156,11 +156,18 @@ def _structured_answer(db: Session, rows: list[LabResult]) -> Answer:
 
     answer = "档案里的记录：" + "；".join(sentences) + "。"
     unconfirmed = _mark_unconfirmed(db, citations)
+    # 只展开前 2 个指标；其余必须显式告知，避免"只答两项"被误读成"只有两项"。
+    notes: list[str] = []
+    hidden = max(len(groups) - 2, 0)
+    if hidden:
+        notes.append(f"另有 {hidden} 项指标未展开，可指定指标名再问。")
+    if unconfirmed:
+        notes.append(UNCONFIRMED_NOTE)
     return Answer(
         intent="structured",
         answer=answer + DISCLAIMER,
         citations=citations,
-        note=_note([], unconfirmed),
+        note="；".join(notes) if notes else None,
         degraded=False,  # 结构化路径按设计就是确定性 SQL 输出，非降级
     )
 
@@ -240,6 +247,16 @@ def ask(db: Session, member: Member, question: str) -> Answer:
             answer = _structured_answer(db, rows)
             answer.latency_ms = int((time.perf_counter() - started) * 1000)
             return answer
+        # 问到具体指标却没有结构化记录：按 docs/05 第 3 节直接说"没找到"，
+        # 不退回向量检索，避免用相关叙述冒充数字。
+        names = "、".join(item.name_cn for item in analytes)
+        answer = Answer(
+            intent="no_answer",
+            answer=f"档案里没有找到「{names}」的指标记录。可以先补充上传对应的化验单，再问一次。",
+            degraded=False,
+        )
+        answer.latency_ms = int((time.perf_counter() - started) * 1000)
+        return answer
 
     cfg = load_config(db, member.household_id)
     result = hybrid_hits(db, member.household_id, member.id, question, config=cfg)

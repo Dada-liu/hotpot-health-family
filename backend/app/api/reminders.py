@@ -43,7 +43,7 @@ def _get_reminder(db: Session, user: AppUser, reminder_id: str) -> tuple[Reminde
 
 def _to_out(db: Session, reminder: Reminder, now: datetime | None = None) -> ReminderOut:
     try:
-        upcoming = next_due(reminder, count=3, now=now)
+        upcoming = next_due(reminder, count=5, now=now)
     except Exception:  # noqa: BLE001
         upcoming = []
     return ReminderOut(

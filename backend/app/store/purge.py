@@ -37,8 +37,16 @@ def _purge_files(document: Document) -> None:
 
 
 def purge_document(db: Session, document: Document) -> None:
-    """删除文档及其页面/块/索引/指标；数据库级联外键负责子表。"""
+    """删除文档及其页面/块/索引/指标；数据库级联外键负责子表。
+
+    派生提醒也要真删（AGENTS 删除硬规则、docs/01 验收第 10 条）：文档没了，
+    提醒引用的原文与页码也就不存在了。用户自己建的提醒（source_document_id 为空）
+    不受影响。
+    """
     _purge_files(document)
+    derived = list(db.scalars(select(Reminder).where(Reminder.source_document_id == document.id)))
+    for reminder in derived:
+        db.delete(reminder)
     db.delete(document)
 
 

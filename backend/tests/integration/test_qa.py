@@ -126,3 +126,13 @@ def test_ask_requires_member_access(
         },
     )
     assert denied.status_code == 404
+
+
+def test_analyte_without_rows_is_no_answer(
+    owner_client: TestClient, uploaded_doc: dict, owner_member: str
+) -> None:
+    """问到具体指标但没有结构化记录：直接说没找到，不退回向量检索。"""
+    body = _ask(owner_client, owner_member, "尿酸是多少？")
+    assert body["intent"] == "no_answer", body
+    assert body["citations"] == []
+    assert "尿酸" in body["answer"]

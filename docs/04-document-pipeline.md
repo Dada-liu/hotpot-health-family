@@ -35,6 +35,8 @@
 
 限制：单文件 ≤ 25MB、≤ 300 页；同一 `sha256` 直接命中已有文档，提示 "已存在" 并提供跳转。
 
+M5 实装：25MB 与 300 页都校验（`FHK_MAX_UPLOAD_MB` / `FHK_MAX_UPLOAD_PAGES`），超页数返回 413 `file_too_large`。一次只接收一个文件，没有批量上传。注意 `docs/01` FR-02 写的是 ≤ 50MB、批量 ≤ 20：v1 的 25MB 是**更严**的限制（同步解析要控内存），不是放宽；批量未做。见第 12 节 B2。
+
 ## 3. 状态机
 
 
@@ -50,6 +52,8 @@ uploaded
                                                                                 └─(低置信)──> needs_review ──(用户确认)──> confirmed
 任意阶段异常 ──> failed(reason_code) ──(重试)──> 回到失败阶段
 ```
+
+M5 实装只走其中三条边：`uploaded → parsed → indexed`；扫描件/薄文本页落 `needs_review`（`error_code=need_ocr`），异常落 `failed`。`classified / structured / chunked / confirmed` 是 `document.status` 的允许值，但流水线不会写入。`block`、`chunk` 与 `lab_result` 都在 `indexed` 这一步一次写完，没有独立的阶段边界，因此也没有按阶段幂等的键。
 
 
 
@@ -166,50 +170,43 @@ else:
 
 输入：`type=table` 且表头匹配（"项目 / 名称 / 检验项目" + "结果 / 测定值" + "单位" + "参考"）。
 
-输出 `lab_result`：
-
-
+输出 `lab_result`（v1 实际字段，DDL 见 [06-data-model-and-api.md](06-data-model-and-api.md) 第 2.3 节）：
 
 ```
 {
   "document_id": "doc_01H...",
-  "block_id": "b_0007",
   "page_no": 2,
-  "row_no": 7,
   "analyte_id": "creatinine",
-  "raw_name": "肌酐(CREA)",
-  "raw_value": "112",
+  "analyte_name": "肌酐",
+  "value_text": "112",
   "value_num": 112.0,
-  "value_text": null,
-  "unit_raw": "μmol/L",
-  "unit_norm": "umol/L",
-  "ref_raw": "57-97",
+  "unit": "μmol/L",
   "ref_low": 57.0,
   "ref_high": 97.0,
-  "ref_text": null,
-  "flag": "H",
-  "flag_source": "derived",
-  "specimen": "serum",
-  "confidence": 0.96,
-  "bbox": [72, 330, 523, 348]
+  "flag": "high",
+  "measured_at": "2026-03-14",
+  "confidence": 0.8,
+  "source_text": "肌酐 112 57-97 μmol/L ↑",
+  "review_status": "pending"
 }
 ```
 
 字段规则：
 
-
-
-| 字段             | 规则                                                                                            |
-| -------------- | --------------------------------------------------------------------------------------------- |
-| `value_num`    | 去掉 `↑↓HL*` 等标记、千分位、全角数字后转 float；"阴性 / 阳性 / 未见异常" 进 `value_text`，`value_num=null`              |
-| `unit_norm`    | 单位归一表匹配；未知单位原样保留并在 `unit_raw` 标记                                                              |
-| `ref_low/high` | 解析 `57-97`、`57~97`、`0.0-10.0`、`3.9--6.1`（负号）、`<5.0`（→ high=5.0 开区间）、`≤5.0`、`阴性`（进 `ref_text`） |
-| `flag`         | 源文档有 `↑/↓/H/L/高/低` → `flag_source="source"`；否则按区间推导 → `"derived"`；区间缺失 → `"unknown"`          |
-| 性别 / 年龄区间      | 若原文给 "男 3.5-9.5 女 3.0-8.5"，按成员性别取一列，另一列存 `ref_by_sex`；取不到则 `flag="unknown"`，**不推断**           |
+| 字段 | 规则 |
+| --- | --- |
+| `analyte_name` | 取词典 `name_cn`；词典未命中的行**不入库**（v1 不建 `candidate`，也不做模糊匹配） |
+| `value_text` / `value_num` | 去掉 `↑↓`、千分位、全角后取指标名之后第一个不在区间内的数字；"阴性 / 阳性 / 未见异常" v1 不解析，整行丢弃 |
+| `unit` | 原文单位原样保存；缺失为 `NULL`，**不回填词典默认单位** |
+| `ref_low/high` | 只解析 `57-97`、`57~97`、`0.0-10.0` 这类闭区间；`<5.0`、`≤5.0`、`阴性` 不支持，区间留空 |
+| `flag` | 有区间才判 `high/low/normal`；区间缺失一律 `unknown`；原文 `↑/↓` 只留在 `source_text`，不据此派生 |
+| `measured_at` | 取报告日期 / 检验日期；缺失 `NULL` |
+| `source_text` | 原始行文本，供引用核验；不参与结构化查询 |
+| `review_status` | 新抽取一律 `pending`，确认后 `confirmed`，没有 `auto` |
 
 硬约束：`flag` 不得在缺少区间时给 "正常"。这是产品红线（见 09 第 5 节）。
 
-M5 实装口径：缺少原文参考区间时 `flag="unknown"`，即使原文带 ↑/↓ 也不据此派生 flag（原文标记保留在 `source_text`）；单位缺失时 `unit=NULL`，不回填词典默认单位。
+M5 实装口径：缺少原文参考区间时 `flag="unknown"`，即使原文带 ↑/↓ 也不据此派生 flag（原文标记保留在 `source_text`）；单位缺失时 `unit=NULL`，不回填词典默认单位。性别/年龄分列区间（`ref_by_sex`）与 `flag_source` 字段未实装，遇到"男 3.5-9.5 女 3.0-8.5"这类表格时区间可能解析失败，结果为 `unknown`。
 
 ### 6.2 指标词典（analyte）
 
@@ -217,18 +214,22 @@ M5 实装口径：缺少原文参考区间时 `flag="unknown"`，即使原文带
 
 ```
 {
-  "analyte_id": "creatinine",
-  "canonical_name": "肌酐",
-  "aliases": ["肌酐", "CREA", "Cr", "血肌酐", "肌酐(酶法)"],
+  "id": "creatinine",
+  "code": "CREA",
+  "name_cn": "肌酐",
+  "aliases": ["肌酐", "CREA", "Cr", "血肌酐"],
   "default_unit": "umol/L",
-  "specimen": ["serum", "urine"],
-  "loinc": "2160-0"
+  "ref_low": 57.0,
+  "ref_high": 97.0,
+  "category": "肾功能"
 }
 ```
 
-匹配顺序：精确别名 → 去括号 / 空格 / 大小写归一 → 模糊（编辑距离 ≤ 2 且长度 ≥ 3）→ 未命中则新建 `analyte` 候选（`status=candidate`），人工确认后合入。
+匹配顺序（v1）：精确别名 → 去括号 / 空格 / 全半角归一后再匹配。**没有模糊匹配**，也没有 `candidate/merged` 状态；未命中的行直接丢弃。
 
-v1 内置 200 项常用指标（血常规、肝肾功能、血脂、血糖、甲功、尿常规、肿瘤标志物常见项、心肌酶）。词典维护在 `data/dict/analytes.yaml`，随迁移加载。
+v1 内置 **20 项**常用指标（`backend/app/ingest/seed.py` 硬编码，随迁移/启动种子写入 `analyte`），覆盖血常规、肝肾功能、血脂、血糖、甲功的常见项。契约目标是 200 项 + `data/dict/analytes.yaml` + 候选合并流程，未实装；新增指标目前要改 `seed.py`。
+
+M5 实装注记：词典中的 `ref_low/ref_high` 只作为展示/对照用的参考值，**不得**在原文缺区间时回填到 `lab_result`（见 6.1 硬约束）；`default_unit` 同理，仅用于字典展示。
 
 ### 6.3 单位换算
 
@@ -255,6 +256,8 @@ v1 内置 200 项常用指标（血常规、肝肾功能、血脂、血糖、甲
 
 * 趋势聚合时若同一指标存在两种 `unit_norm`，**分组展示**并提示，不强行合并。
 
+M5 实装：**没有单位换算**。`value_num` 与 `unit` 原样保存，`unit_norm` 列不存在；同一指标出现两种单位时，结构化回答只做同单位差值，跨单位不给差值（见 05 第 3 节）。上表与 `unit_norm` 是目标设计，待实装。
+
 ### 6.4 其他结构化对象
 
 
@@ -268,6 +271,8 @@ v1 内置 200 项常用指标（血常规、肝肾功能、血脂、血糖、甲
 
 金额一律**以分为单位存整数**，禁止 float。
 
+M5 实装：四类对象（`clinical_event/medication/cost_item/invoice`）都未抽取，表也未建。当前只把整份文档文本切成 chunk 供叙述检索，费用与用药类问题实际答不了。见第 12 节。
+
 ### 6.5 置信度与待确认
 
 
@@ -279,6 +284,8 @@ v1 内置 200 项常用指标（血常规、肝肾功能、血脂、血糖、甲
 | low    | 表格错行 / 列错位 / 关键值缺失                | 不写结构化值，只留 `raw` 片段供人工填，`review_status=pending` |
 
 待确认队列的排序：`low` 优先、异常指标优先、近期文档优先。一次确认会记 `confirmed_by/confirmed_at/original_value`，用于后续统计 "哪类模板最容易错"。
+
+M5 实装：**没有三档置信度**。凡是抽出的指标行一律 `review_status=pending`，文档 `review_status=pending`；没有 `auto`、`low`、`rejected` 分支。确认粒度是"整份文档一次确认"（`POST /documents/{id}/confirm`），另有逐行改值（`PATCH /documents/{id}/results/{id}`），但没有"逐项忽略/拒绝"，也不记 `confirmed_by/confirmed_at/original_value`。因此 FR-04 的"逐项接受 / 修改 / 忽略"只完成了前两项；「哪类模板最容易错」目前无数据可统计。
 
 ## 7. 分块（chunk）
 
@@ -301,6 +308,8 @@ child 文本前缀固定为标题路径，提升嵌入质量：
 ```
 【2026 年度健康体检 > 生化检查 > 肝功能】肌酐(CREA) 112 μmol/L，参考区间 57-97，偏高。
 ```
+
+M5 实装：**没有标题前缀、没有 60 字重叠、没有按小节切 parent**。整份文档只建一个 `chunk_parent`（正文前 20000 字），child 按固定字符窗口切，`heading_path` 恒为 `[]`。检索直接用 child 文本，不做父块展开。代价是长报告里跨段落的上下文不完整，且引用只能定位到 child 的页与 bbox。
 
 ### 7.2 不做什么
 
@@ -339,6 +348,8 @@ child 文本前缀固定为标题路径，提升嵌入质量：
 
 `char_start/char_end` 是相对**该页拼接文本**的偏移，用于引用时做片段定位；`bbox` 用于高亮。
 
+M5 实装：`block_ids` 未落库（`chunk` 表无此列），`heading_path` 恒空，`chunk_version` 恒 1，`is_current` 只在重新导入时置旧行为 false。除上述字段外，其余元数据与本节一致。
+
 ## 8. 嵌入与入库
 
 
@@ -350,6 +361,8 @@ child 文本前缀固定为标题路径，提升嵌入质量：
 * 同时生成 `tsv tsvector`（`pg_jieba` 的 `jiebacfg`），供字面兜底。
 
 * 写库在一个事务里：`chunk_parent` → `chunk` → `chunk_fts`（生成列或触发器），失败则整批回滚，job 重试。
+
+M5 实装：模型是 `qwen3-embedding:0.6b`（Ollama `/api/embed`，1024 维 dense），**没有 sparse、没有 tsv**；字面召回走 `pg_trgm`。embed 失败只跳过向量（`dense=NULL, model_rev="none"`），文档仍 `indexed`，不阻断导入。没有 `chunk_fts` 表或触发器。
 
 ## 9. 质量门与评估
 
@@ -367,6 +380,8 @@ child 文本前缀固定为标题路径，提升嵌入质量：
 | 待确认率    | pending 字段 / 总字段     | > 0.25 需检查模板 |
 
 这组指标同时是 [08-evaluation.md](08-evaluation.md) 里 "解析质量" 部分的输入。
+
+M5 实装：`ingest_run` 表未建，以上六项都没有落库或统计。当前能看到的只有导入返回的 `status/error_code` 与 `lab_result.confidence`。解析质量的好坏目前只能靠单测 fixture 与人工抽查判断。
 
 ## 10. 已知失败模式
 
@@ -392,3 +407,31 @@ child 文本前缀固定为标题路径，提升嵌入质量：
 * 重跑同一文档两次，chunk 数量与 `chunk_id` 不变（幂等）。
 
 * 低置信字段 100% 进入待确认，确认后问答立即使用新值。
+
+M5 实装：第一条（真实样本召回/准确率）**未验收**——只有合成 fixture 与单元/集成测试，没有 3 类真实样本集；第二条（从 `bbox` 高亮到单元格）只到行级 bbox，不是单元格级；第三条（重跑幂等）不成立，重新上传同 `sha256` 会命中已有文档，不会生成新 chunk；第四条（低置信进待确认）已满足，确认后问答立即使用新值。
+
+## 12. 实装差异与决策（M1–M5）
+
+| # | 契约条目 | 契约要求 | 实装 | 决策 |
+| --- | --- | --- | --- | --- |
+| B1 | §2 输入上限 | ≤ 25MB、≤ 300 页 | 两项都校验（超页数 413） | 无差异（已对齐） |
+| B2 | §2 输入与批量 | 本文 ≤ 25MB；FR-02 目标 ≤ 50MB、多选、批量 ≤ 20 | 25MB、单文件 | 改文档·定稿：25MB 是更严限制（同步解析控内存），批量待实装 |
+| B3 | §3 状态机 | 六阶段 + confirmed/needs_review | `uploaded→parsed→indexed`（或 `needs_review`/`failed`） | 改文档·定稿。阶段边界合并，见 §3 注 |
+| B4 | §3 幂等 | 按 `document_id+stage+parser_version` 幂等 | 无 stage 记录；重复上传按 sha256 去重 | 改文档·待实装。重跑=重新导入 |
+| B5 | §4 分类 | 规则 + LLM；自动识别成员 | 纯规则；成员上传时手选 | 改文档·定稿。FR-03 的"自动识别成员"未做 |
+| B6 | §5.2 统一块 | 表格单元格级 bbox + reading_order | `block` 落库，但表格只有行级 bbox | 改文档·定稿（行级高亮）；单元格级待实装 |
+| B7 | §5.3 解析器 | `pdf_text` / `paddleocr_vl` / `textin` | `pdf_text` + `rapidocr` | 改文档·定稿。外部解析未做 |
+| B8 | §6.1 字段 | `raw_name/unit_raw/unit_norm/ref_raw/flag_source/row_no/block_id/chunk_id` | `analyte_name/value_text/unit/ref_low/ref_high/source_text/measured_at` | 改文档·定稿。字段以 06 §2.3 为准 |
+| B9 | §6.1 区间语法 | `<5.0`、`≤5.0`、负号、定性值 | 只支持闭区间 `a-b` | 改文档·定稿；其余语法待实装 |
+| B10 | §6.2 词典 | 200 项 + YAML + 候选/合并/模糊 | 20 项硬编码，精确别名 + 归一 | 改文档·定稿（v1 20 项）；200 项与候选流程待实装 |
+| B11 | §6.3 单位换算 | 6 组换算 + `unit_norm` | 不换算，原样保存 | 改文档·待实装。跨单位不合并、不算差值 |
+| B12 | §6.4 其他结构化 | 事件/用药/费用/发票 | 未抽取，表未建 | 改文档·待实装 |
+| B13 | §6.5 置信度 | high/medium/low | 全部 pending | 改文档·定稿。见 §6.5 注 |
+| B14 | §6.5 逐项确认 | 接受/修改/忽略 + 确认记录 | 逐行改值 + 整份确认；无忽略、无确认人/时间/原值 | 改文档·待实装。FR-04 部分满足 |
+| B15 | §7.1 分块 | 标题前缀、60 字重叠、按小节 parent | 单 parent、无前缀、无重叠 | 改文档·定稿。见 §7.1 注 |
+| B16 | §7.3 元数据 | `heading_path/block_ids/chunk_version` | `heading_path=[]`、无 `block_ids`、版本恒 1 | 改文档·定稿。见 §7.3 注 |
+| B17 | §8 嵌入 | bge-m3 dense + sparse + tsv | qwen3-embedding 0.6b dense | 改文档·定稿。见 06 §2.4 |
+| B18 | §9 质量门 | `ingest_run` 六项指标 | 未落库 | 改文档·待实装 |
+| B19 | §11 验收 | 3 类真实样本各 ≥5 份 | 合成 fixture | 改文档·待实装（验收未完成） |
+
+已按契约实现的硬约束（不属于差异，列在此便于核对）：缺区间 `flag=unknown`、缺单位 `unit=NULL`、原文 `↑/↓` 不派生 flag、`bbox` 行级可高亮、扫描件落 `needs_review/need_ocr`、重复 `sha256` 不新建文档。

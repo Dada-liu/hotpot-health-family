@@ -4,7 +4,7 @@
 上游：[03-architecture.md](03-architecture.md)、[04-document-pipeline.md](04-document-pipeline.md)、[05-retrieval-and-qa.md](05-retrieval-and-qa.md)
 下游：[10-implementation.md](10-implementation.md)（迁移与实现顺序）
 
-约定：本文的 DDL 是**契约**，实现必须与之一致；任何字段改动先改这里，再写 Alembic 迁移。
+约定：本文的 DDL 是**目标契约**；v1 已实装的表以第 2.8 节为准，逐条差异登记在 2.3 / 2.4 / 2.8 / 4.2.x。**当前迁移与本文冲突时，先看第 2.8 节，再决定是改代码还是改文档**，不允许两边都当"待办"。
 
 ## 1. ER 概览
 
@@ -24,6 +24,8 @@ household 1─n conversation 1─n message 1─n message_citation
 household 1─n job
 household 1─n audit_log
 ```
+
+上图是**目标模型**。v1 实际只有 17 张表；`clinical_event/medication/cost_item/invoice/job/ingest_run/qa_trace/message_citation` 未建，清单与决策见第 2.8 节。
 
 设计取舍：
 
@@ -138,51 +140,52 @@ CREATE INDEX ON block (document_id, page_no, reading_order);
 
 ```sql
 CREATE TABLE analyte (
-  id             text PRIMARY KEY,             -- 'creatinine'
-  canonical_name text NOT NULL,
-  aliases        jsonb NOT NULL DEFAULT '[]',
+  id             text PRIMARY KEY,
+  code           text NOT NULL UNIQUE,
+  name_cn        text NOT NULL,
+  aliases        text[] NOT NULL DEFAULT '{}',
   default_unit   text,
-  category       text,                          -- 肝功能/肾功能/血脂...
-  status         text NOT NULL DEFAULT 'active' CHECK (status IN ('active','candidate','merged')),
-  merged_into    text REFERENCES analyte(id)
+  ref_low        double precision,
+  ref_high       double precision,
+  category       text                            -- 肝功能/肾功能/血脂...
 );
+```
 
+契约里的 `status/merged_into`（候选与合并）未实装；v1 只有 20 项内置指标，词典缺项时整行丢弃，不建候选。
+
+```sql
 CREATE TABLE lab_result (
   id            text PRIMARY KEY,
   household_id  text NOT NULL,
-  member_id     text NOT NULL REFERENCES member(id),
+  member_id     text NOT NULL,
   document_id   text NOT NULL REFERENCES document(id) ON DELETE CASCADE,
-  block_id      text REFERENCES block(id) ON DELETE SET NULL,
   page_no       int NOT NULL,
-  row_no        int NOT NULL,
-  analyte_id    text REFERENCES analyte(id),
-  raw_name      text NOT NULL,
-  raw_value     text,
-  value_num     numeric(18,6),
-  value_text    text,
-  unit_raw      text,
-  unit_norm     text,
-  ref_raw       text,
-  ref_low       numeric(18,6),
-  ref_high      numeric(18,6),
-  ref_text      text,
-  ref_by_sex    jsonb,
-  flag          text NOT NULL DEFAULT 'unknown'
-                  CHECK (flag IN ('H','L','N','unknown')),
-  flag_source   text NOT NULL DEFAULT 'derived'
-                  CHECK (flag_source IN ('source','derived','unknown')),
-  specimen      text,
-  confidence    real NOT NULL,
-  review_status text NOT NULL DEFAULT 'auto'
-                  CHECK (review_status IN ('auto','pending','confirmed','rejected')),
-  original_value jsonb,                         -- 用户修改前的值
   bbox          real[],
-  chunk_id      text,
+  analyte_id    text REFERENCES analyte(id),
+  analyte_name  text NOT NULL,
+  value_text    text NOT NULL,
+  value_num     double precision,
+  unit          text,
+  ref_low       double precision,
+  ref_high      double precision,
+  flag          text NOT NULL DEFAULT 'unknown',   -- high/low/normal/unknown（代码约束）
+  measured_at   date,
+  confidence    real NOT NULL DEFAULT 0.5,
+  review_status text NOT NULL DEFAULT 'pending',   -- pending/confirmed/rejected（代码约束）
+  source_text   text NOT NULL,                     -- 原始行文本，供引用核验
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX lr_member_analyte ON lab_result (household_id, member_id, analyte_id, document_id);
 CREATE INDEX lr_doc ON lab_result (document_id);
 ```
+
+与目标设计的差异（决策：改文档·定稿）：
+
+- `raw_name/raw_value/unit_raw/unit_norm/ref_raw/ref_text/ref_by_sex/flag_source/row_no/block_id/chunk_id/original_value/specimen` 均未建；`analyte_name` 即规范名，`unit` 即原文单位，`value_text` 即原值文本。
+- `flag` 域是 `high/low/normal/unknown`，不是 `H/L/N`；`flag_source` 不存在（原文 ↑/↓ 只留在 `source_text`）。
+- `member_id` 没有外键（删除成员时由 `purge_member` 显式清文档，级联删除 lab_result）。
+- `review_status` 没有 `auto`：所有新抽取行都是 `pending`。
+- 这里没有 `document_version`：v1 不做版本化重跑，重新导入按 sha256 去重。
 
 `clinical_event`、`medication`、`cost_item`、`invoice` 同构简化：
 
@@ -487,6 +490,24 @@ CREATE TABLE app_setting (
 - 迁移：`0005_m4_app_setting`（upgrade 建表；downgrade 删表，无数据损失之外的状态）。
 - 不存明文密钥：第一版本地 Ollama 无 key；后续如需 `api_key`，必须用 `secret_key` 加密存储，GET 只返回 `has_key`。
 
+## 2.8 v1 实际表与未建表（迁移 0001–0006）
+
+v1（M0–M5）实际建了 **17 张表**：
+
+`household`、`app_user`、`member`、`document`、`document_page`、`block`、`chunk_parent`、`chunk`、`analyte`、`lab_result`、`reminder`、`occurrence`、`delivery`、`conversation`、`message`、`app_setting`、`audit_log`。
+
+契约里出现、但**没有建**的表，以及决策：
+
+| 未建表 | 影响 | 决策 |
+| --- | --- | --- |
+| `clinical_event` / `medication` / `cost_item` / `invoice` | 就诊时间线、用药、费用、发票类问题无法结构化回答 | 改文档·待实装。触发条件：这些类别进评测集或用户明确要求 |
+| `job` | 无异步队列；上传同步执行，进程崩溃时该次导入失败需重传 | 改文档·定稿（单进程）。多实例或并发导入 > 3 时补 |
+| `ingest_run` | 无解析质量统计 | 改文档·待实装。见 04 §9 |
+| `qa_trace` | 无候选/分数/引用校验 trace，召回失败不可复盘 | 改文档·待实装。见 03 §9 |
+| `message_citation` | 引用只随响应返回，不落库；刷新后无法回看某条答案的引用 | 改文档·待实装。当前 `message` 只存正文与 intent |
+
+`chunk` 的实际列也没有 `sparse` 与 `tsv`（见 2.4 的 M1.1 / M3 注记）；`chunk_parent` 与 `chunk` 的 `heading_path` 存在但恒为 `[]`。
+
 ## 3. 迁移与版本
 
 - Alembic，单 head，文件名 `YYYYMMDDHHMM_<slug>.py`。
@@ -502,44 +523,39 @@ CREATE TABLE app_setting (
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| POST | `/auth/bootstrap` | 首次初始化家庭与 owner（仅一次，重复 409 `already_initialized`） |
 | POST | `/auth/login` | 邮箱 + 密码，返回会话 Cookie |
 | POST | `/auth/logout` | 注销 |
-| GET | `/me` | 当前用户、角色、可访问成员 |
+| GET | `/auth/me` | 当前用户、角色、可访问成员 |
 | GET/POST | `/members` | 列表 / 新建 |
 | GET/PATCH/DELETE | `/members/{id}` | 详情 / 修改 / 删除（二次确认，级联） |
-| POST | `/documents` | 上传（multipart，`member_id` + 文件） |
-| GET | `/documents` | 列表，支持 `member_id, doc_type, from, to, q, page, size` |
-| GET | `/documents/{id}` | 元数据 + 状态 + 待确认数量 |
-| GET | `/documents/{id}/file` | 原件（PDF/图片），支持 `Range` |
+| GET | `/members/{id}/overview` | 概览：`latest[]`、`series[]`、`timeline[]`、`document_count`、`pending_count` |
+| POST | `/documents` | 上传（multipart，`member_id` + 单文件） |
+| GET | `/documents` | 列表，仅支持 `member_id` 过滤 |
+| GET | `/documents/{id}` | 元数据 + 状态 + 页面尺寸 + 待确认数量 |
+| GET | `/documents/{id}/file` | 原件（PDF），支持 `Range` |
 | GET | `/documents/{id}/pages/{n}.png` | 页面渲染图（缓存） |
-| GET | `/documents/{id}/blocks` | 块列表（含 bbox），供高亮层 |
-| POST | `/documents/{id}/reprocess` | 换解析器/重跑，body `{parser?, from_stage?}` |
+| PATCH | `/documents/{id}/results/{result_id}` | 修改单条指标（`value_text/unit/ref_low/ref_high`） |
+| POST | `/documents/{id}/confirm` | 整份确认待确认指标 |
 | DELETE | `/documents/{id}` | 删除（真删 + 审计） |
-| GET | `/reviews` | 待确认队列 `?member_id&priority` |
-| POST | `/reviews/{id}/confirm` | 确认或修正单条（body 含修正值） |
-| POST | `/reviews/batch-confirm` | 批量确认（仅 high 档） |
-| GET | `/members/{id}/lab-results` | `?analyte_id&from&to&flag` |
-| GET | `/members/{id}/lab-trend` | `?analyte_id&from&to` → 序列 + 单位分组 |
-| GET | `/members/{id}/timeline` | 事件时间线 |
-| GET | `/members/{id}/costs` | 年度/机构汇总 + 对账 |
-| POST | `/qa/ask` | SSE 流式问答 |
-| GET | `/conversations` / `/conversations/{id}/messages` | 会话与消息 |
-| POST | `/reminders` | 新建提醒 |
-| PATCH | `/reminders/{id}` | 改规则/暂停/结束 |
-| GET | `/reminders` / `/occurrences` | 规则列表 / 到期列表 |
-| POST | `/occurrences/{id}/done` \| `/skip` \| `/snooze` | 处理单次 |
-| GET | `/reminders/suggestions` | agent 建议（`status=proposed`） |
-| POST | `/reminders/suggestions/{id}/accept` \| `/reject` | 采纳/拒绝 |
-| GET | `/settings` / PATCH `/settings` | 模型、通知、隐私开关 |
-| POST | `/export` | 导出整包（异步 job，完成后给下载链接） |
-| GET | `/metrics` | Prometheus 文本（仅本机） |
+| POST | `/qa/ask` | 一次性 JSON 问答（无 SSE） |
+| GET/POST | `/reminders` | 规则列表（含未来 5 次）/ 新建 |
+| PATCH/DELETE | `/reminders/{id}` | 改规则 / 删除 |
+| GET | `/notifications` | 已投递提醒流（`sent`/`missed`），触发 sweep |
+| POST | `/notifications/{id}/read` | 标记已读（幂等） |
+| POST | `/occurrences/{id}/action` | `{action: done\|skip\|snooze, minutes}` |
+| GET/PUT | `/settings/models` | 读取 / 保存家庭级模型与检索配置 |
+| POST | `/settings/models/test` | 分组连通性测试 |
+| POST/GET | `/settings/models/reindex` | 启动 / 查询重建索引 |
+| GET | `/healthz` | 存活与依赖检查（不在 `/api` 下） |
+
+契约里列出、但 v1 **未实装**的路径：`GET /me`（实为 `/auth/me`）、`/documents` 的 `doc_type/from/to/q/page/size` 筛选、`POST /documents/{id}/reprocess`、`GET /reviews` 与 `/reviews/*`（由 `PATCH .../results/{id}` + `POST .../confirm` 替代）、`/members/{id}/lab-results|lab-trend|timeline|costs`（概览接口只给聚合）、`/conversations*`、`POST /export`、`GET /metrics`。决策：改文档·定稿（已实装路径以此表为准）；`/reviews` 与筛选参数属于待实装，见 4.2.2。
 
 ### 4.2 上传
 
 ```http
 POST /api/documents
 Content-Type: multipart/form-data
-Idempotency-Key: <uuid>
 
 member_id=mem_01H...&file=@2026体检.pdf
 ```
@@ -548,17 +564,19 @@ member_id=mem_01H...&file=@2026体检.pdf
 201 Created
 {
   "document_id": "doc_01H...",
-  "job_id": "job_01H...",
-  "status": "uploaded",
-  "duplicate": false
+  "status": "indexed",
+  "duplicate": false,
+  "document": { "id": "doc_01H...", "doc_type": "lab_report", "review_status": "pending", "...": "..." }
 }
 ```
 
 重复文件（同 `sha256`）：`200` + `{"duplicate": true, "document_id": "doc_existing"}`，不新建。
 
+M5 实装：没有 `Idempotency-Key` 头（去重只靠 `sha256`）；没有 `job_id`；`status` 是**同步处理后的最终状态**（`indexed` / `needs_review`），不是 `uploaded`。响应多一个 `document` 对象，前端不必再拉一次详情。
+
 支持的文件（按 magic bytes 判定，扩展名交叉校验，不信 content-type）：PDF；JPG/JPEG、PNG、WebP、BMP、TIFF（多页全收）、HEIC/HEIF。图片在上传时转成多页 PDF 落库（`mime=application/pdf`，`file_size` 为转换后大小，重复检测用原始上传字节的 `sha256`），随后走统一的解析/OCR 管线，页图与 bbox 行为与 PDF 一致。单文件 ≤ 25MB。
 
-### 4.3 问答（SSE）
+### 4.3 问答
 
 ```http
 POST /api/qa/ask
@@ -584,33 +602,60 @@ event: done
 data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 ```
 
+M5 实装：**没有 SSE**，上例是目标契约。实际返回 `application/json`：
+
+```json
+{
+  "intent": "structured",
+  "answer": "档案里的记录：……",
+  "citations": [{"handle": "S1", "kind": "lab", "document_id": "doc_01H...", "page_no": 2, "bbox": [72, 330, 523, 348], "title": "2026-03-14 体检报告", "snippet": "肌酐 112 57-97 μmol/L ↑", "unconfirmed": true}],
+  "risk": null,
+  "note": "其中部分内容来自尚未确认的自动识别，请对照原报告核对。",
+  "degraded": false,
+  "latency_ms": 812,
+  "conversation_id": "cv_01H...",
+  "context_note": null
+}
+```
+
+`risk` 非空表示拒答（`citations` 必为空）；`note` 承担降级说明与未确认提示。
+
 ### 4.4 错误码
 
 | HTTP | code | 含义 | 前端行为 |
 | --- | --- | --- | --- |
-| 400 | `invalid_argument` | 参数缺失/格式错 | 表单提示 |
+| 400 | `invalid_argument` | 参数缺失/格式错（含 Pydantic 校验，带 `details`） | 表单提示 |
 | 400 | `invalid_image` | 图片损坏或无法解码 | 提示重新导出/拍摄 |
 | 400 | `image_too_large` | 图片像素超 50MP 上限 | 提示压缩后再导入 |
 | 400 | `external_url_forbidden` | base_url 指向公网且未开 `FHK_ALLOW_EXTERNAL` | 红字隐私提示 |
+| 400 | `bad_request` | 请求语义不合法（如提醒 `dtstart` 无时区） | 提示修正 |
+| 400 | `bad_rrule` | RRULE 非法、无 `COUNT/UNTIL`、单日 > 4 次 | 提示改规则 |
+| 400 | `confirmation_mismatch` | 删除成员时输入的姓名不符 | 提示重输 |
+| 400 | `weak_password` | 口令不满足最小长度 | 提示规则 |
 | 401 | `unauthenticated` | 未登录/会话过期 | 跳登录 |
-| 403 | `forbidden_member` | 无权访问该成员 | 提示并禁止 |
-| 403 | `forbidden_role` | 角色无权执行（如非 owner 调设置） | 提示并禁止 |
-| 404 | `not_found` | 资源不存在或已删除 | 空态 |
-| 409 | `duplicate_document` | 文件已存在 | 跳已有文档 |
-| 409 | `state_conflict` | 文档状态不允许该操作 | 刷新 |
+| 401 | `invalid_credentials` | 邮箱或口令不正确 | 提示重试 |
+| 403 | `forbidden_role` | 角色无权执行（如 viewer 删除、非 owner 改设置） | 提示并禁止 |
+| 403 | `account_disabled` | 账号已停用 | 提示联系 owner |
+| 403 | `forbidden_csrf` | 写操作缺少或错误的 CSRF 令牌 | 刷新页面重试 |
+| 404 | `not_found` | 资源不存在、已删除，或无权访问（不泄露存在性） | 空态 |
+| 409 | `already_initialized` | 已初始化，重复 bootstrap | 跳登录 |
 | 409 | `revision_conflict` | 设置被他人先行修改 | 提示刷新后重试 |
 | 409 | `reindex_running` | 重建索引进行中，重复触发 | 显示进度 |
-| 413 | `file_too_large` | 超过 25MB | 提示压缩/拆分 |
+| 413 | `file_too_large` | 超过 25MB 或 300 页 | 提示压缩/拆分 |
 | 415 | `unsupported_media` | 格式不支持、扩展名与内容不符、缺 HEIC 解码器 | 提示支持列表 |
-| 429 | `rate_limited` | 上传/问答过频 | 退避提示 |
 | 500 | `internal_error` | 未预期错误 | 报错 + request_id |
-| 503 | `model_unavailable` | 模型服务不可用 | 降级提示 |
-| 504 | `timeout` | 处理超时 | 建议重试 |
+| 500 | `parse_failed` | 页面渲染失败（预览图） | 提示重试 |
+
+与目标契约的差异（决策：改文档·定稿）：
+
+- `duplicate_document` 不返回 409：重复文件是 **200 + `duplicate=true`**，前端跳已有文档。
+- `forbidden_member` 未使用：无权访问成员/文档统一 **404 `not_found`**，避免通过状态码枚举他人 id。M5 越权测试按 404 断言。
+- `state_conflict`、`rate_limited`、`model_unavailable`、`timeout` 未使用：没有异步状态机与限流；模型故障按 05 §12 降级为 **200 + 降级答案**，不冒泡 5xx。
 
 错误体统一：
 
 ```json
-{"error": {"code": "model_unavailable", "message": "模型服务暂不可用", "request_id": "req_01H..."}}
+{"error": {"code": "not_found", "message": "资源不存在", "request_id": "req_01H..."}}
 ```
 
 ### 4.2.1 M1.1 实装差异
@@ -628,7 +673,7 @@ data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/members/{id}/overview` | 概览聚合：`latest[]`（每指标最新一次）、`series[]`（有数值的趋势点）、`timeline[]`（文档时间线）、`document_count`、`pending_count` |
-| GET | `/reminders?member_id=` | 规则列表，含 `next_due` 未来 3 次 |
+| GET | `/reminders?member_id=` | 规则列表，含 `next_due` 未来 5 次 |
 | POST | `/reminders` | 建规则；`rrule` 必须带 `COUNT` 或 `UNTIL`，同一天 ≤4 次 |
 | PATCH | `/reminders/{id}` | 改标题/备注/规则/状态；改规则只清未来 `pending` |
 | DELETE | `/reminders/{id}` | 连带 occurrence/delivery 级联删除 |
@@ -661,7 +706,7 @@ data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 | 分组 | 字段 |
 | --- | --- |
 | `embed` | `base_url`(http://127.0.0.1:11434)、`model`(qwen3-embedding:0.6b)、`timeout_s`(15)、`batch_size`(32)、`dim`(1024，只读 Literal) |
-| `rerank` | `enabled`(true)、`base_url`(http://127.0.0.1:8082)、`model`(展示用)、`timeout_s`(5)、`top_n`(8)、`candidate_k`(30) |
+| `rerank` | `enabled`(true)、`base_url`(http://127.0.0.1:8082)、`model`(展示用)、`timeout_s`(10)、`top_n`(8)、`candidate_k`(30) |
 | `llm` | `base_url`(http://127.0.0.1:11434)、`model`(qwen2.5:14b-instruct-q4_K_M)、`temperature`(0.2，0–1)、`timeout_s`(30) |
 | `ocr` | `enabled`(true)、`min_text_chars`(80)、`dpi`(300)、`engine`(rapidocr，只读 Literal) |
 | `retrieval` | `dense_k`(40)、`lexical_k`(20)、`rrf_k`(60)、`final_k`(8) |
@@ -677,11 +722,13 @@ data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 
 | 场景 | 机制 |
 | --- | --- |
-| 同一文档并发重跑 | `job` 唯一约束 `(document_id, 'ingest')` + 状态机检查，第二个请求 409 |
-| 提醒重复投递 | `occurrence(reminder_id, due_at)` 唯一 + 认领用 `FOR UPDATE SKIP LOCKED` |
-| 上传重试 | `Idempotency-Key` 24 小时内去重 |
-| 删除与检索并发 | 删除走事务：`document.deleted_at` → 删 chunk/lab_result → 提交；检索只读 `is_current AND deleted_at IS NULL` |
-| 会话并发写 | 同 `conversation_id` 串行化（Redis 不用，用 PG `pg_advisory_xact_lock(hashtext(conversation_id))`） |
+| 同一文档并发重跑 | 没有重跑入口；并发上传同 `sha256` 由 `doc_sha_uq` 唯一索引兜底，第二个请求 200 `duplicate=true` |
+| 提醒重复投递 | `occurrence(reminder_id, due_at)` 唯一 + sweep 内单条 `UPDATE ... WHERE status='pending'`，不重复认领同一行 |
+| 上传重试 | 只靠 `sha256` 去重，没有 `Idempotency-Key` 窗口 |
+| 删除与检索并发 | 删除是硬删（`document` 级联 `page/block/chunk/lab_result`），不是先置 `deleted_at`；检索 `JOIN document` 过滤 `deleted_at IS NULL` 只对历史遗留软删记录有意义 |
+| 会话并发写 | 未做串行化（无 advisory lock）；同一 `conversation_id` 的并发写入可能交错，单用户场景未处理 |
+
+M5 决策：前四行按实装收敛（改文档·定稿）；会话串行化改文档·待实装。提醒的 `FOR UPDATE SKIP LOCKED` 只在多 worker 下有意义，v1 单进程不需要。
 
 ## 6. 备份与恢复
 
@@ -695,3 +742,5 @@ data: {"message_id":"msg_01H...","latency_ms":3120,"degraded":false}
 - 20 万 chunk 上执行 05 文的 dense SQL，P95 < 300ms（含 `iterative_scan`）。
 - 上传同一文件两次，第二次返回 `duplicate=true` 且库中只有一条。
 - 删除文档后，`chunk`、`lab_result`、`message_citation` 中不再有该文档可检索的行，审计日志有记录。
+
+M5 验收状态：`alembic upgrade head` 与 `downgrade -1` 在 macmini 上已通过（0006）；重复上传返回 200/`duplicate=true` 已测；删除后 `chunk`/`lab_result` 级联清空且 `audit_log` 有 `document.delete`，但 `message_citation` 表不存在（引用未落库），该项无法按原文验收；20 万 chunk 的 P95 < 300ms **未压测**，当前数据量在千级。

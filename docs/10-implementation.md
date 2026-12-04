@@ -308,6 +308,14 @@ M2 清单里只有提醒、概览、多轮、评测能在这台机器上确定�
 - 未确认标注：`citations[].unconfirmed` + `note` 提示“尚未确认的自动识别”，结构化路径按引用来源文档统一判断。
 - 测试：`test_guard.py`、`test_analyte.py` 补缺失区间/单位用例，`test_audit.py` 覆盖六类动作；新增 19 条，全量 188 条通过。
 
+### M5.1 契约对齐（2026-12-04）—— 已完成
+
+- 决策口径：docs/03–09 各自新增“实装差异与决策”表，三档标注 `实现` / `改文档·定稿` / `改文档·待实装`，不再只把差异留在本文。
+- 实现（代码对齐契约）：提示词加第 7 条（`<evidence>` 内指令视为数据，`tests/unit/test_prompt.py`）；`lab_rows` 改为按 `measured_at` 倒序截断，长病史不再丢最新记录（`test_lab_rows_order.py`）；命中指标但 0 行时直接 `no_answer`，不退回向量检索；结构化回答只展开 2 项时显式提示“另有 N 项未展开”；`next_due` 由 3 次改为 5 次（对齐 FR-18）；删除文档连带删除派生提醒（对齐 AGENTS 删除硬规则与 docs/01 验收第 10 条）。
+- 文档收敛：`lab_result/analyte` 的 DDL 改为实际字段与 `high/low/normal/unknown`；路由表、错误码表按实装重写；未建表（`clinical_event/medication/cost_item/invoice/job/ingest_run/qa_trace/message_citation`）在 06 §2.8 集中登记；docs/08 明确 v1 门禁是 50 条烟测，指标门禁未启用。
+- 测试：新增 5 条，全量 193 条通过；ruff / mypy / 前端构建通过。
+- 未解决：`member_scope=all`、逐项忽略/确认记录、趋势表与折线、费用/用药结构化、docs/08 指标门禁与基线、PIPL 单独同意与会话吊销，均按 `改文档·待实装` 登记，不当作已完成。
+
 总计约 8-10 周（单人全职）。若只能业余投入，按 1.6 倍估算。
 
 ## 5. 测试策略

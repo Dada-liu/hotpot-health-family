@@ -192,6 +192,7 @@
 | `ingest`   | 分类、解析、结构化、分块、嵌入、入库           | store、models 客户端       | 不处理 HTTP、不决定权限              |
 | `retrieve` | 查询构造、混合检索、RRF、重排、父块展开        | store、models 客户端       | 不生成自然语言                     |
 | `qa`       | LangGraph 图、意图路由、提示词、引用校验、拒答 | retrieve、llm 客户端、store | 不直接写 SQL 之外的检索逻辑            |
+| `settings` | 家庭级配置合并、校验、连通性检查、重建索引      | store、models 客户端       | 不处理 HTTP、不写业务数据             |
 | `schedule` | RRULE 展开、occurrence 物化、认领、投递 | store、notify           | 不负责生成提醒内容（由 qa/ingest 产出建议） |
 | `store`    | ORM 模型、仓储函数、迁移               | 无（仅 SQLAlchemy）        | 不含业务判断                      |
 | `web`      | 页面、组件、状态、SSE 消费              | api types              | 不做权限判断（以服务端为准）              |
@@ -206,6 +207,7 @@ web ──> api types
 api ──> qa ──> retrieve ──> store
 api ──> ingest ──> store
 api ──> schedule ──> store
+api / qa ──> settings ──> store
 worker ──> ingest / schedule
 eval ──> qa / retrieve
 ```
@@ -234,6 +236,8 @@ worker:
 
 任一步失败：`job.attempt += 1`，指数退避重试 ≤ 3 次，仍失败则 `document(status=failed, reason=...)`，界面可 "重试" 或 "换解析器重跑"。所有步骤按 `(document_id, stage, parser_version)` 幂等。
 
+M5 实装：没有 `job` 表与 worker，上传请求内同步执行 `uploaded → parsed → indexed`（失败 `failed`，扫描件或薄文本页 `needs_review`）；没有重试与阶段幂等键，重跑等同于重新上传（同 `sha256` 命中已有文档）。完整对照见第 11 节。
+
 ### 5.2 提问
 
 
@@ -251,6 +255,8 @@ POST /qa/ask {conversation_id, member_id|all, question}
 
 先发 `evidence` 再发 `token` 是刻意的：用户能在生成过程中就点开原文核对。
 
+M5 实装：没有 SSE 与 LangGraph。`POST /qa/ask` 一次返回 `intent/answer/citations/note/risk`，前端无流式渲染；`route/evidence/token/citation/done` 事件契约保留为目标设计。首字延迟指标（NFR-02 的 2.5s）在 v1 无法测量。
+
 ### 5.3 提醒
 
 
@@ -265,6 +271,8 @@ worker 每 30s：
   → 写 delivery（唯一键 reminder_id+occurrence_at）
   → 推送站内/浏览器 → 标 sent
 ```
+
+M5 实装：`reminder/occurrence/delivery` 三张表已建，但没有常驻 worker。展开与认领改为"读写接口触发 sweep"：`GET /notifications`、`GET/PATCH /reminders` 时先展开再把到期项标 `sent` 并写 `delivery`。代价是"没人访问就不会准时投递"。详见 [07-scheduling.md](07-scheduling.md) 第 12 节。
 
 ## 6. 部署形态
 
@@ -291,6 +299,8 @@ data/
   derived/<document_id>/page-001.png      # 渲染缓存（可重建）
   backups/                                # pg_dump + files 归档
 ```
+
+M5 实装：`docker-compose.yml` 只有 `db`、`api`、`web` 三个服务。`worker` 不存在；`embed` 与 `llm` 合并为宿主机 Ollama（11434）；`rerank` 是宿主机独立进程（8082，`make rerank`）；`ocr` 不是 HTTP 服务，RapidOCR 在 API 进程内加载。表中的端口与资源是目标形态，不是当前编排。
 
 ## 7. 容量与性能预算
 
@@ -324,6 +334,8 @@ data/
 
 原则：**宁可少答，不可错答；宁可明说降级，不可假装正常**。
 
+M5 实装：模型故障的降级矩阵落在 [05-retrieval-and-qa.md](05-retrieval-and-qa.md) 第 12 节，已覆盖 embed/rerank/LLM/OCR 四类；`job` 退避重试与 SSE `error` 事件因无队列、无 SSE 不适用。数据库不可用时 API 仍返回 500 而非 503，未单独映射。
+
 ## 9. 可观测性
 
 
@@ -338,6 +350,39 @@ data/
 
 * 可选接入 LangSmith/Langfuse 做节点级追踪，默认关闭（会外发数据）。
 
+M5 实装：只有第一条（JSON 结构化日志）落地；`ingest_run`、`qa_trace`、`/metrics` 均未建。问答的可观测性目前只有 `audit_log` 的 `qa.ask`（记 intent/risk/降级与否，不记候选与分数）。没有候选分数就无法复盘"为什么没召回"，这是 v1 的已知盲区。
+
 ## 10. 与安全文档的边界
 
 本文只描述 "结构上怎么隔离"。权限模型、加密、审计、PIPL 对应动作见 [09-security-privacy.md](09-security-privacy.md)；实现顺序与测试策略见 [10-implementation.md](10-implementation.md)。
+
+## 11. 实装差异与决策（M0–M5）
+
+决策口径，三选一，逐条落表，不允许"代码改了、文档不写"：
+
+- **实现**：本轮改代码对齐契约，契约不动。
+- **改文档·定稿**：v1 就以实装为准，契约收敛到实装形态。
+- **改文档·待实装**：契约保留为目标，实装缺口在此登记，写明触发条件或代价。
+
+| # | 契约条目 | 契约要求 | 实装 | 决策 |
+| --- | --- | --- | --- | --- |
+| A1 | ADR-02 异步任务 | `job` 表 + `FOR UPDATE SKIP LOCKED` 认领 | 无 `job` 表；上传请求内同步跑完 | 改文档·定稿。单家庭单进程够用；触发条件：多实例部署或导入并发 > 3 |
+| A2 | ADR-02 中文全文 | `tsvector` + `pg_jieba` | `pg_trgm` + `ILIKE` / `similarity()` | 改文档·定稿。官方 pgvector 镜像无 jieba，换镜像成本高于收益；见 06 §2.4 |
+| A3 | ADR-02 稀疏向量 | `sparsevec(250002)` 第三路召回 | 无稀疏列；dense + lexical 两路 RRF | 改文档·定稿。`qwen3-embedding` 不出稀疏向量；见 05 §10.3 |
+| A4 | ADR-03 双轨结构化 | `lab_result/clinical_event/medication/cost_item/invoice` | 只建 `lab_result` | 改文档·定稿（v1 只做体检/化验指标）。其余四表与抽取列待实装，触发条件：费用或用药类问题进评测集 |
+| A5 | ADR-04 四分类 | 轻量模型分类 + 槽位抽取，含 `out_of_scope` | 规则守卫（`qa/guard.py`）+ 指标词典命中走 SQL，否则混合检索；无槽位、无 `out_of_scope` | 改文档·定稿。风险：与档案无关的问题落到"没找到"而不是能力边界说明 |
+| A6 | ADR-05 解析器可插拔 | `Parser` 接口 + `pdf_text`/`paddleocr_vl`/`textin` | `pdf_text` + `rapidocr`，无抽象接口，换引擎要改 `ingest/pipeline.py` | 改文档·定稿。第三个解析器出现前不抽接口（AGENTS：第二个调用者才抽象） |
+| A7 | ADR-06 引用校验 | L1 存在性 + L2 定位 + L3 蕴含 | L1 + L2（`qa/generate.py`） | 改文档·待实装（L3 未做）。代价：引用"能定位"但不保证"能支持该句"；见 05 §7 |
+| A8 | ADR-07 提醒事实源 | 常驻 worker 每 30s 认领 occurrence | 三张表已建；sweep 在读写请求内触发 | 改文档·定稿。代价：无人访问不投递；见 07 §12 |
+| A9 | ADR-08 双进程 | 同镜像 `api` + `worker` | 单进程 API，无 worker | 改文档·定稿。所有长任务同步执行，25MB 上限内可接受 |
+| A10 | ADR-09 SSE | `text/event-stream` 五类事件 | 一次性 JSON | 改文档·定稿。前端无流式渲染；NFR-02 首字指标暂不可测 |
+| A11 | ADR-10 模型独立 | `embed`/`rerank`/`ocr`/`llm` 四个独立服务 | Ollama 承担 embed+llm；rerank 独立进程；OCR 在 API 进程内 | 改文档·定稿（部分）。embed 与 llm 共进程，模型切换要重启 Ollama |
+| A12 | §5.1 上传 | 202 + job + 六阶段状态机 | 201 + 同步 `uploaded→parsed→indexed` | 改文档·定稿。见 04 §12 |
+| A13 | §5.2 提问 | route/evidence/token/citation/done | 单次 JSON | 改文档·定稿。见 05 §13 |
+| A14 | §5.3 提醒 | worker 30s 轮询 | 请求触发 sweep | 改文档·定稿。见 07 §12 |
+| A15 | §6 部署 | 8 个服务 | compose 只有 db/api/web | 改文档·定稿。见 §6 末尾注 |
+| A16 | §7 性能预算 | 20 万 chunk、P95 8s 等 | 未压测；当前单家庭千级 chunk | 改文档·待实装。NFR-04 达标前不对外宣称这些数字 |
+| A17 | §9 可观测 | `ingest_run` + `qa_trace` + `/metrics` | 只有结构化日志与 `audit_log` | 改文档·待实装。没有候选分数，召回失败无法复盘 |
+| A18 | 模块表 | 未列 `settings` | 新增 `app/settings`（配置合并、健康检查、重建索引） | 改文档·定稿：补模块行与 `api / qa → settings → store` 依赖 |
+
+v1 实际建表清单与未建表见 [06-data-model-and-api.md](06-data-model-and-api.md) 第 2.8 节。

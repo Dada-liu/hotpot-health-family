@@ -92,3 +92,43 @@ def test_pause_stops_delivery(owner_client: TestClient, owner_member: str) -> No
     patched = owner_client.patch(f"/api/reminders/{reminder['id']}", json={"status": "paused"})
     assert patched.status_code == 200, patched.text
     assert patched.json()["status"] == "paused"
+
+
+def test_delete_document_removes_derived_reminders(
+    owner_client: TestClient, uploaded_doc: dict, owner_member: str, db_session
+) -> None:
+    """删除文档必须连带删除派生提醒（AGENTS 删除硬规则、docs/01 验收第 10 条）。"""
+    from app.store.models import Reminder
+
+    document_id = uploaded_doc["document_id"]
+    member_id = owner_member
+
+    db_session.add(
+        Reminder(
+            id="rem_derived",
+            household_id=_household_id(db_session),
+            member_id=member_id,
+            kind="followup",
+            title="复查甲功",
+            rrule="FREQ=DAILY;COUNT=1",
+            dtstart=datetime.now(UTC) + timedelta(days=28),
+            timezone="Asia/Shanghai",
+            source="agent",
+            source_document_id=document_id,
+            status="active",
+        )
+    )
+    db_session.commit()
+
+    deleted = owner_client.delete(f"/api/documents/{document_id}")
+    assert deleted.status_code == 204, deleted.text
+    db_session.expire_all()
+    assert db_session.get(Reminder, "rem_derived") is None
+
+
+def _household_id(db_session) -> str:
+    from app.store.models import Household
+
+    household = db_session.query(Household).first()
+    assert household is not None
+    return household.id

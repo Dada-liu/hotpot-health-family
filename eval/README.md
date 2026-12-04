@@ -10,4 +10,4 @@ eval/
 └── reports/                 每次运行输出（gitignore）
 ```
 
-指标、门禁与失败分类见 `docs/08-evaluation.md`。`make eval-fast` 目前只提示未实现。
+指标、门禁与失败分类见 `docs/08-evaluation.md`。v1 的 `make eval-fast` 实际跑 `backend/tests/integration/test_eval_m1.py`（`backend/eval/m1_questions.json` + `m2_questions.json`，共 50 条烟测，单文档 fixture，断言意图 / 子串 / 拒答 / 无答案）。`eval/dataset/qa_v0.jsonl` 的 gold 尚未标注，Recall/MRR 等指标门禁未启用，口径见 `docs/08-evaluation.md` 第 12 节。
