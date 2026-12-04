@@ -13,15 +13,23 @@ import json
 import logging
 import re
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pydantic
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models.ollama import ChatMessage, ModelUnavailable, get_client, get_client_for
+from app.models.ollama import (
+    ChatMessage,
+    ModelUnavailable,
+    OllamaClient,
+    get_client,
+    get_client_for,
+)
+from app.qa.stream import AnswerStreamDecoder
 from app.retrieve.search import ChunkHit
 
 if TYPE_CHECKING:
@@ -68,6 +76,17 @@ class Generated:
     answer_md: str
     citations: list[VerifiedCitation]
     sufficient: bool = True  # False = 模型裁决证据不足（docs/05 第 6.2 节 grade 语义）
+
+
+@dataclass
+class StreamedGeneration:
+    """流式生成的结果：generated 为 None 表示不可用或校验失败，调用方模板兜底。
+
+    streamed 是已经下发给前端的正文；调用方据此决定是否需要 reset 覆盖。
+    """
+
+    generated: Generated | None
+    streamed: str = ""
 
 
 class _CitationIn(pydantic.BaseModel):
@@ -173,6 +192,12 @@ def _build_messages(question: str, evidence: dict[str, ChunkHit]) -> list[ChatMe
     return [ChatMessage(role="system", content=SYSTEM_PROMPT), ChatMessage(role="user", content=user)]
 
 
+def _client_and_timeout(config: EffectiveConfig | None) -> tuple[OllamaClient, float]:
+    if config is not None:
+        return get_client_for(config), config.values.llm.timeout_s
+    return get_client(), get_settings().llm_timeout
+
+
 def generate_narrative(
     db: Session,
     question: str,
@@ -188,12 +213,7 @@ def generate_narrative(
         return None
     evidence = {f"S{index}": hit for index, hit in enumerate(hits[:MAX_EVIDENCE], start=1)}
     messages = _build_messages(question, evidence)
-    if config is not None:
-        client = get_client_for(config)
-        timeout = config.values.llm.timeout_s
-    else:
-        client = get_client()
-        timeout = get_settings().llm_timeout
+    client, timeout = _client_and_timeout(config)
 
     for attempt in range(2):
         try:
@@ -219,3 +239,61 @@ def generate_narrative(
         if generated is not None:
             return generated
     return None
+
+
+def generate_narrative_stream(
+    db: Session,
+    question: str,
+    hits: list[ChunkHit],
+    config: EffectiveConfig | None = None,
+) -> Iterator[tuple[str, Any]]:
+    """流式生成：先逐段 yield ("token", 正文增量)，最后 yield ("result", StreamedGeneration)。
+
+    校验口径与一次性生成一致，只是把 L1 提前到流式过程中：正文出现不在证据集合里的
+    句柄立刻中止（已下发的内容由调用方用 reset 覆盖）；L2 quote 定位仍在流结束后做。
+    不做失败重试——重试会让同一段正文下两遍。
+    """
+    if not hits:
+        yield "result", StreamedGeneration(None)
+        return
+    evidence = {f"S{index}": hit for index, hit in enumerate(hits[:MAX_EVIDENCE], start=1)}
+    messages = _build_messages(question, evidence)
+    client, timeout = _client_and_timeout(config)
+    decoder = AnswerStreamDecoder(set(evidence))
+
+    try:
+        for chunk in client.chat_stream(messages, timeout=timeout):
+            delta = decoder.feed(chunk)
+            if delta:
+                yield "token", delta
+            if decoder.violation is not None:
+                logger.info("stream aborted: unknown handle %s", decoder.violation)
+                yield "result", StreamedGeneration(None, decoder.text)
+                return
+    except ModelUnavailable:
+        logger.warning("llm stream unavailable")
+        yield "result", StreamedGeneration(None, decoder.text)
+        return
+
+    tail = decoder.flush()
+    if tail:
+        yield "token", tail
+    data = _extract_json(decoder.raw)
+    if data is None:
+        logger.info("streamed output is not valid JSON")
+        yield "result", StreamedGeneration(None, decoder.text)
+        return
+    try:
+        envelope = _AnswerEnvelope.model_validate(data)
+    except pydantic.ValidationError:
+        logger.info("streamed output failed envelope validation")
+        yield "result", StreamedGeneration(None, decoder.text)
+        return
+    if not envelope.citations:
+        logger.info("llm judged evidence insufficient")
+        yield "result", StreamedGeneration(
+            Generated(answer_md=envelope.answer_md, citations=[], sufficient=False), decoder.text
+        )
+        return
+    generated = validate_generated(envelope.answer_md, envelope, evidence)
+    yield "result", StreamedGeneration(generated, decoder.text)

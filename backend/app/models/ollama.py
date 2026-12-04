@@ -7,7 +7,9 @@ get_client() 保留给 env 默认场景（评测脚本、降级路径）。
 
 from __future__ import annotations
 
+import json
 import logging
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -109,6 +111,45 @@ class OllamaClient:
         if not isinstance(content, str) or not content.strip():
             raise ModelUnavailable("chat 返回空正文")
         return content
+
+    def chat_stream(
+        self, messages: list[ChatMessage], timeout: float | None = None
+    ) -> Iterator[str]:
+        """流式对话，逐段返回模型输出的原始分片。
+
+        与 chat() 用同一套提示词与 format=json 约束：调用方（qa/stream.py）负责从
+        分片里解出 answer_md 并校验句柄。开始下发后不再重试——重试会把同一段正文
+        吐两遍，宁可让调用方降级。
+        """
+        payload = {
+            "model": self.llm_model,
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "stream": True,
+            "format": "json",
+            "options": {"temperature": self.temperature},
+        }
+        try:
+            with self._llm_client.stream(
+                "POST", "/api/chat", json=payload, timeout=timeout or self.llm_timeout
+            ) as response:
+                response.raise_for_status()
+                for line in response.iter_lines():
+                    if not line.strip():
+                        continue
+                    try:
+                        data = json.loads(line)
+                    except json.JSONDecodeError:
+                        logger.warning("ollama /api/chat stream line is not json")
+                        continue
+                    content = (data.get("message") or {}).get("content")
+                    if isinstance(content, str) and content:
+                        yield content
+                    if data.get("done"):
+                        break
+        except ModelUnavailable:
+            raise
+        except Exception as exc:  # noqa: BLE001 — 任何网络/协议错误都按不可用处理
+            raise ModelUnavailable(f"/api/chat 流不可用: {type(exc).__name__}") from exc
 
     def close(self) -> None:
         self._client.close()

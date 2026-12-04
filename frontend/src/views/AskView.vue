@@ -154,6 +154,8 @@ async function submit() {
         ensurePartial().citations = handles.map(asCitation);
       } else if (event === "token") {
         ensurePartial().answer += String(data.text ?? "");
+      } else if (event === "reset") {
+        ensurePartial().answer = String(data.text ?? "");
       } else if (event === "warning") {
         ensurePartial().note = String(data.message ?? "");
       } else if (event === "error") {

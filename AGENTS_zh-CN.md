@@ -73,7 +73,7 @@ v1（M0–M5）还没有 worker、六阶段流水线、LangGraph 与全家检索
 
 - 先跑最窄的相关检查，再跑全量：`make lint`、`make typecheck`、`make test`。
 - 解析器改动必须附 fixture 文档 + 黄金结构化输出测试。
-- 检索改动必须跑 `make eval --gate`，并与 `eval/baseline/m6.json` 比较；门禁指标下降超过 0.02 必须解释或回滚。评测语料是 6 份合成报告，Recall/MRR 只证明链路可测与不退化，不代表真实报告水平。见 `docs/08-evaluation.md` 第 12 节。
+- 检索改动必须跑 `make eval`，并与 `eval/baseline/m6.json` 比较；门禁指标下降超过 0.02 必须解释或回滚。评测语料是 6 份合成报告，Recall/MRR 只证明链路可测与不退化，不代表真实报告水平。见 `docs/08-evaluation.md` 第 12 节。
 - 提醒逻辑用假时钟 + 显式时区（`Asia/Shanghai`）测试，覆盖闰年与月末。
 - UI 流程要有 loading、空、错误、"无引用可展示"四种状态。
 

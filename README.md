@@ -143,5 +143,5 @@ worker、LangGraph 与 SSE 已启用（`FHK_JOB_MODE` 控制上传是否异步�
 
 - 先读 [AGENTS.md](AGENTS.md) 与目标目录的 `README.md` / `AGENTS.md`。
 - 每个目录保持 `README.md` + `AGENTS.md` + `AGENTS_zh-CN.md` 三份文档同步。
-- 报告解析改动需要 fixture 与 golden 结构化输出测试；检索改动需要跑 `make eval --gate` 并与 `eval/baseline/m6.json` 比较。
+- 报告解析改动需要 fixture 与 golden 结构化输出测试；检索改动需要跑 `make eval` 并与 `eval/baseline/m6.json` 比较。
 - 不使用真实家庭数据做演示或测试；所有示例必须脱敏或合成。

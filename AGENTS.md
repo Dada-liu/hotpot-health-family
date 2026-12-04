@@ -74,7 +74,7 @@ v1 (M0–M6) runs a worker, a LangGraph question pipeline, SSE streaming, and ho
 
 - Run the narrowest relevant check first, then full gates: `make lint`, `make typecheck`, `make test`.
 - Every parser change needs a fixture document plus a golden structured-output test.
-- Every retrieval change needs `make eval --gate` and `make eval-compare BASE=eval/baseline/m6.json`; a gate drop greater than 0.02 must be explained or reverted. The corpus is 6 synthetic reports, so Recall/MRR only prove the pipeline is measurable; do not present them as real-world accuracy. See `docs/08-evaluation.md` §12.
+- Every retrieval change needs `make eval` and `make eval-compare BASE=eval/baseline/m6.json`; a gate drop greater than 0.02 must be explained or reverted. The corpus is 6 synthetic reports, so Recall/MRR only prove the pipeline is measurable; do not present them as real-world accuracy. See `docs/08-evaluation.md` §12.
 - Reminder logic is tested with a fake clock and explicit timezone (`Asia/Shanghai`), including DST-free but leap-year and month-end cases.
 - UI flows need loading, empty, error, and "no citation available" states.
 

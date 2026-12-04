@@ -341,6 +341,17 @@ M2 清单里只有提醒、概览、多轮、评测能在这台机器上确定�
 - 门禁：`make eval`（Recall≥0.85、MRR≥0.70、拒答≥0.95），`make eval-compare BASE=eval/baseline/m6.json`（任一门禁指标下降 >0.02 失败）。基线：Recall 1.0000、MRR 0.9625、拒答 1.0000、证据精确率 0.2662（6 份报告 / 11 chunk）。
 - 测试：新增 `test_jobs.py`、`test_eval_metrics.py`、SSE 用例；全量 209 条通过；ruff / mypy / 前端 typecheck + build 通过。
 
+### M7 逐 token 流与延迟门禁（2026-12-04）—— 已完成
+
+- 生成流：`OllamaClient.chat_stream` 用 `stream=true`（仍 `format=json`），逐行解析 `/api/chat` 的 NDJSON；首片之后不再重试，避免同一段正文下发两遍。
+- 解码：`app/qa/stream.py::AnswerStreamDecoder` 从 JSON 里增量解出 `answer_md` 字符串值，处理 `\n`、`\t`、`\uXXXX` 与跨分片转义；`citations` 排在 `answer_md` 前面时先跳过再定位。末尾半个句柄（`[S`）压住不发，等下片补齐。
+- 校验：句柄白名单边解边判，越界立即中止 → 模板摘录兜底；流结束后仍跑完整 L1 + L2（quote 定位）。正文与已下发内容不一致时下发新事件 `reset` 整体覆盖。
+- 事件：`done` 增加 `first_token_ms`；`api/qa.py` 透传 `reset`；前端 `AskView` 收到 `reset` 直接替换 `partial.answer`。
+- 延迟门禁：`backend/eval/latency.py` + `make perf`（假模型，默认 20 次；`RUNS=` 可调），断言首字 p95 ≤ 2.5s、端到端 p95 ≤ 8s；`make perf-real` 出真模型参考值。阈值可用 `FHK_TTFT_P95_MS` / `FHK_TOTAL_P95_MS` 覆盖。
+- 实测（macmini，10 次，假模型）：首字 p50 288ms / p95 306ms；端到端 p50 919ms / p95 939ms；`make perf` 退出码 0。
+- 测试：`tests/unit/test_stream_decode.py` 6 条（跨分片、转义、半个句柄、越界句柄、citations 前置、非字符串 answer_md）；`tests/integration/test_stream_latency.py` 2 条（增量下发与首字早于完成、越界句柄触发 reset）。全量 **217 passed**；ruff / mypy 干净。
+- 仍未做：模型侧逐 token 透传之外的质量校验（L3 蕴含）、真模型延迟门禁、20 万 chunk 压测。
+
 ### M6 范围外：PIPL 同意流程（明确延后，2026-12-04）
 
 - 决策：本轮不做单独同意，不建 `consent` 表、不加只勾选不校验的 UI。理由与完整验收点见 `docs/09-security-privacy.md` 第 12 节“PIPL 同意流程：暂缓说明”。

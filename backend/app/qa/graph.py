@@ -6,15 +6,21 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any, TypedDict
 
+from langgraph.config import get_stream_writer
 from langgraph.graph import END, StateGraph
 from sqlalchemy.orm import Session
 
 from app.ingest.analyte import AnalyteDict
 from app.qa import guard
-from app.qa.generate import generate_narrative
+from app.qa.generate import (
+    StreamedGeneration,
+    generate_narrative,
+    generate_narrative_stream,
+)
 from app.qa.service import (
     DISCLAIMER,
     Answer,
@@ -32,6 +38,8 @@ from app.qa.service import (
 from app.retrieve.search import hybrid_hits, lab_rows, rerank_pass
 from app.settings.service import load_config
 from app.store.models import Member
+
+logger = logging.getLogger(__name__)
 
 
 class AskState(TypedDict, total=False):
@@ -51,7 +59,20 @@ def _no_answer(message: str, note: str | None = None) -> Answer:
     return Answer(intent="no_answer", answer=message, note=note, degraded=bool(note))
 
 
-def build_graph(db: Session, member: Member):
+NOT_FOUND = "档案里没有找到相关资料。可以先导入对应的体检报告或化验单，再问一次。"
+
+
+def build_graph(db: Session, member: Member, *, streaming: bool = False):
+    """组状态图。streaming=True 时生成节点走模型流并向上层推 token/reset 事件。"""
+
+    def _emit(payload: dict) -> None:
+        """把自定义事件推给 stream_ask；非流式调用（run_ask）没有 writer，静默跳过。"""
+        if not streaming:
+            return
+        try:
+            get_stream_writer()(payload)
+        except Exception:  # noqa: BLE001 — writer 只在 graph.stream 上下文里可用
+            logger.debug("stream writer unavailable")
     def node_guard(state: AskState) -> dict:
         blocked = guard.check(state["question"])
         if blocked is None:
@@ -132,25 +153,44 @@ def build_graph(db: Session, member: Member):
             "used_rerank": used_rerank,
         }
 
+    def _correct(streamed: str, text: str) -> None:
+        """流式正文与校验后正文不一致时纠正前端：已下发过就 reset，没下发过分块补发。"""
+        if not streaming:
+            return
+        if streamed.strip() == text.strip():
+            return
+        if not streamed:
+            for chunk in _chunks(text):
+                _emit({"type": "token", "text": chunk})
+            return
+        _emit({"type": "reset", "text": text})
+
     def node_generate(state: AskState) -> dict:
         hits = state.get("hits", [])
         degradations = list(state.get("degradations", []))
         if not hits:
-            return {
-                "answer": _no_answer(
-                    "档案里没有找到相关资料。可以先导入对应的体检报告或化验单，再问一次。",
-                    _note(degradations),
-                )
-            }
+            answer = _no_answer(NOT_FOUND, _note(degradations))
+            _correct("", answer.answer)
+            return {"answer": answer}
         cfg = load_config(db, member.household_id)
-        generated = generate_narrative(db, state["question"], hits, config=cfg)
+        streamed = ""
+        if streaming:
+            outcome: StreamedGeneration | None = None
+            for kind, payload in generate_narrative_stream(
+                db, state["question"], hits, config=cfg
+            ):
+                if kind == "token":
+                    streamed += str(payload)
+                    _emit({"type": "token", "text": payload})
+                else:
+                    outcome = payload
+            generated = outcome.generated if outcome is not None else None
+        else:
+            generated = generate_narrative(db, state["question"], hits, config=cfg)
         if generated is not None and not generated.sufficient:
-            return {
-                "answer": _no_answer(
-                    "档案里没有找到相关资料。可以先导入对应的体检报告或化验单，再问一次。",
-                    _note(degradations),
-                )
-            }
+            answer = _no_answer(NOT_FOUND, _note(degradations))
+            _correct(streamed, answer.answer)
+            return {"answer": answer}
         if generated is not None:
             cache: dict[str, str] = {}
             citations = [
@@ -167,6 +207,7 @@ def build_graph(db: Session, member: Member):
             ]
             _fill_member_names(db, citations, state["member_names"])
             unconfirmed = _mark_unconfirmed(db, citations)
+            _correct(streamed, generated.answer_md)
             return {
                 "answer": Answer(
                     intent="narrative",
@@ -180,6 +221,7 @@ def build_graph(db: Session, member: Member):
         answer = _template_narrative(db, hits, state["member_names"], state["scope"])
         unconfirmed = _mark_unconfirmed(db, answer.citations)
         answer.note = _note(degradations, unconfirmed)
+        _correct(streamed, answer.answer)
         return {"answer": answer, "degradations": degradations}
 
     def node_finish(state: AskState) -> dict:
@@ -267,10 +309,14 @@ def stream_ask(
     members: list[Member] | None = None,
     member_scope: str = "self",
 ):
-    """按节点产出 SSE 事件；最后返回完整 Answer 供调用方落库。"""
+    """按节点产出 SSE 事件；最后返回完整 Answer 供调用方落库。
+
+    生成节点把模型分片解出的正文通过 custom 流推上来，这里转成 token 事件；
+    校验把已下发正文改掉了就下发 reset 覆盖（见 _correct）。
+    """
     scope_members = members or [member]
     scope = "all" if member_scope == "all" else "self"
-    graph = build_graph(db, member)
+    graph = build_graph(db, member, streaming=True)
     state = initial_state(
         question.strip(),
         [item.id for item in scope_members],
@@ -281,6 +327,13 @@ def stream_ask(
     emitted = False
     route_sent = False
     evidence_sent = False
+    streamed = False
+    first_token_ms: int | None = None
+
+    def mark_first_token() -> None:
+        nonlocal first_token_ms
+        if first_token_ms is None:
+            first_token_ms = int((time.perf_counter() - state["started"]) * 1000)
 
     def handles(citations: list[Citation]) -> dict:
         return {
@@ -300,8 +353,24 @@ def stream_ask(
             ]
         }
 
-    for update in graph.stream(state, stream_mode="updates"):
-        for node, payload in update.items():
+    for mode, chunk in graph.stream(state, stream_mode=["updates", "custom"]):
+        if mode == "custom":
+            if not isinstance(chunk, dict):
+                continue
+            kind = chunk.get("type")
+            text = str(chunk.get("text", ""))
+            if not text:
+                continue
+            if kind == "token":
+                mark_first_token()
+                streamed = True
+                yield "token", {"text": text}
+            elif kind == "reset":
+                mark_first_token()
+                streamed = True
+                yield "reset", {"text": text}
+            continue
+        for node, payload in chunk.items():
             if node == "retrieve":
                 if not route_sent:
                     route_sent = True
@@ -321,8 +390,10 @@ def stream_ask(
                 if not evidence_sent:
                     evidence_sent = True
                     yield "evidence", handles(answer.citations)
-                for chunk in _chunks(answer.answer):
-                    yield "token", {"text": chunk}
+                if not streamed:
+                    mark_first_token()
+                    for piece in _chunks(answer.answer):
+                        yield "token", {"text": piece}
                 for item in answer.citations:
                     yield "citation", {
                         "h": item.handle,
@@ -343,6 +414,7 @@ def stream_ask(
         yield "route", {"intent": final.intent, "member_scope": scope}
         yield "token", {"text": final.answer}
         yield "done", {"intent": final.intent, "latency_ms": 0, "degraded": False}
+    final.first_token_ms = first_token_ms or 0
     yield "result", final
 
 

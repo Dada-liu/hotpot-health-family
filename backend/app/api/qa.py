@@ -1,6 +1,6 @@
 """问答接口：一次性 JSON + SSE 流式。
 
-SSE 事件契约见 docs/05 第 6.4 节；生成仍是一次完成，token 按 24 字分块下发。
+SSE 事件契约见 docs/05 第 6.4 节；生成按模型分片下发 token，校验改动正文时补发 reset。
 """
 
 from __future__ import annotations
@@ -268,6 +268,7 @@ def ask_stream(
                     "message_id": message_id,
                     "intent": final.intent,
                     "latency_ms": final.latency_ms,
+                    "first_token_ms": final.first_token_ms,
                     "degraded": final.degraded,
                     "result": result.model_dump(mode="json"),
                 },

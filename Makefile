@@ -1,4 +1,4 @@
-.PHONY: help venv env dev test lint typecheck fmt migrate revision db-up db-down up down logs eval-fast seed-dict seed-demo backup clean
+.PHONY: help venv env dev test lint typecheck fmt migrate revision db-up db-down up down logs eval-fast eval eval-compare seed-dict seed-demo backup clean perf perf-real
 
 PY := $(CURDIR)/.venv/bin/python
 PIP := $(CURDIR)/.venv/bin/pip
@@ -17,6 +17,8 @@ help:
 	@echo "make lint/typecheck/fmt"
 	@echo "make up/down     起停全栈（api + web + db）"
 	@echo "make eval-fast   50 条评测的快速子集（M1 起可用）"
+	@echo "make perf        首字/P95 延迟门禁（假模型，量流水线开销）"
+	@echo "make perf-real   同上的真模型版本，只作参考"
 	@echo "make seed-dict   补齐内置指标词典（幂等，不覆盖已有项）"
 	@echo "make seed-demo   给当前家庭补齐五口之家的 demo 成员"
 
@@ -86,6 +88,14 @@ BASE ?= eval/baseline/m6.json
 
 eval-compare:
 	cd $(BACKEND) && $(PY) -m eval.runner --compare $(BASE)
+
+RUNS ?= 20
+
+perf:
+	cd $(BACKEND) && $(PY) -m eval.latency --gate --runs $(RUNS)
+
+perf-real:
+	cd $(BACKEND) && $(PY) -m eval.latency --real --runs $(RUNS)
 
 seed-dict: env
 	cd $(BACKEND) && $(PY) -c "from app.core.db import get_session_factory; from app.ingest.seed import seed_analytes; s = get_session_factory()(); print('analytes added:', seed_analytes(s)); s.close()"

@@ -384,13 +384,16 @@ class QAState(TypedDict):
 | ---------- | ------------------------------------ | -------------- |
 | `route`    | `{intent, member_scope}`             | 分类完成           |
 | `evidence` | `{handles:[{h,doc,page,snippet}]}`   | 检索 / 查询完成，生成前  |
-| `token`    | `{text}`                             | 流式生成           |
+| `token`    | `{text}`                             | 模型分片解码后立即下发    |
+| `reset`    | `{text}`                             | 校验改动了已下发正文：整体覆盖，前端不做增量 |
 | `citation` | `{h, document_id, page_no, bbox}`    | 引用确认后          |
 | `warning`  | `{code, message}`                    | 降级、未确认数据、单位不一致 |
-| `done`     | `{message_id, latency_ms, degraded}` | 结束             |
+| `done`     | `{message_id, latency_ms, first_token_ms, degraded}` | 结束 |
 | `error`    | `{code, message}`                    | 失败             |
 
-M6 实装：`POST /qa/ask/stream` 已按上表下发 `route/evidence/token/citation/warning/done`；`done` 里附带完整 `result`，供前端在结束后一次性补齐 `series` 等字段。`token` 是生成完成后按 24 字分块，不是模型逐 token 输出；一次性 JSON 端点保留兼容。
+M6 实装：`POST /qa/ask/stream` 已按上表下发 `route/evidence/token/citation/warning/done`；`done` 里附带完整 `result`，供前端在结束后一次性补齐 `series` 等字段。
+
+M7 实装（真流式）：`OllamaClient.chat_stream` 用 `stream=true` + `format=json`，`qa/stream.py` 从分片里增量解码 `answer_md` 字符串值并逐段下发；句柄 `[Sx]` 边解边校验，出现证据集合外的句柄立即中止生成、退回模板摘录并下发 `reset`。首尾两处细节：末尾半个句柄（`[S`）压住不发，等下个分片补齐；`answer_md` 不是字符串（模型跑偏）时不再流式，交给流结束后的整体校验。`done` 新增 `first_token_ms`，供前端与评测看首字延迟。
 
 ## 7. 引用校验
 
@@ -405,6 +408,8 @@ M6 实装：`POST /qa/ask/stream` 已按上表下发 `route/evidence/token/citat
 | L3 蕴含  | NLI/LLM judge 判断 quote 是否支持该句主张            | 丢弃并降级该句为 "原文摘录"   | 未实装 |
 
 结构化路径的引用仍由 SQL 行直出（`lab_result.bbox`），不经过 LLM，不存在幻觉句柄问题。
+
+M7 流式的校验顺序（`qa/stream.py` + `qa/generate.py`）：L1 从句柄成型的瞬间就判——正文出现 `[S9]` 而证据只到 S3，立刻中止生成、回退模板摘录，并下发 `reset` 覆盖前端已渲染的文本；流结束后再用完整 envelope 跑一遍 L1 + L2（quote 定位），被丢弃的引用会从正文里剥掉，此时正文与已下发内容不一致，同样补 `reset`。流式路径不做失败重试：重试会把同一段正文下两遍，宁可降级。
 
 统计口径：引用精确率（保留的引用中真正支持的占比）、引用召回率（该引的句子中带引用的占比），进 [08-evaluation.md](08-evaluation.md)。
 

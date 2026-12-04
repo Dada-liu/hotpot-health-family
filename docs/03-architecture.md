@@ -249,13 +249,16 @@ POST /qa/ask {conversation_id, member_id|all, question}
       event: route      {type: structured|narrative|refuse|out_of_scope}
       event: evidence   {handles: [{S1, doc, page, snippet}]}   // 先给证据，再给答案
       event: token      {text}
+      event: reset      {text}                                  // 校验改动了已下发正文：整体覆盖
       event: citation   {handle, doc_id, page_no, bbox}
-      event: done       {message_id, latency_ms, degraded?}
+      event: done       {message_id, latency_ms, first_token_ms, degraded?}
 ```
 
-先发 `evidence` 再发 `token` 是刻意的：用户能在生成过程中就点开原文核对。
+先发 `evidence` 再发 `token` 是刻意的：用户能在生成过程中就点开原文核对。`reset` 只在"已经发给前端的正文被校验改掉"时出现（越界句柄、引用被丢弃、降级到模板摘录），前端拿它整体替换，不做增量处理。
 
-M6 实装：问答编排已改为 LangGraph 状态图（guard → route → retrieve → generate → finish）；`POST /qa/ask/stream` 按 route/evidence/token/citation/warning/done 下发 SSE，前端流式渲染。token 是生成完成后按 24 字分块，不是模型逐 token 输出，所以首字延迟仍受完整生成时间限制。
+M6 实装：问答编排已改为 LangGraph 状态图（guard → route → retrieve → generate → finish）；`POST /qa/ask/stream` 按 route/evidence/token/citation/warning/done 下发 SSE，前端流式渲染。
+
+M7 实装：生成改成真流式。`OllamaClient.chat_stream` 走 `stream=true`（仍是 `format=json`），`qa/stream.py` 从 JSON 里增量解码 `answer_md` 字符串值（处理 `\n`、`\uXXXX`、跨分片转义），每解出一段立即下发；句柄 `[Sx]` 边解边校验，越界立即中止并降级。流结束后仍走完整 L1+L2 校验，正文被改动就下发 `reset`。`done` 增加 `first_token_ms`。`make perf` 用假模型断言 P95（首字 ≤ 2.5s、端到端 ≤ 8s）。
 
 ### 5.3 提醒
 
@@ -375,13 +378,13 @@ M5 实装：只有第一条（JSON 结构化日志）落地；`ingest_run`、`qa
 | A7 | ADR-06 引用校验 | L1 存在性 + L2 定位 + L3 蕴含 | L1 + L2（`qa/generate.py`） | 文档保持不变（待修改代码）（L3 未做）。代价：引用"能定位"但不保证"能支持该句"；见 05 §7 |
 | A8 | ADR-07 提醒事实源 | 常驻 worker 每 30s 认领 occurrence | 三张表已建；sweep 在读写请求内触发 | 文档已修改（和代码对齐）。代价：无人访问不投递；见 07 §12 |
 | A9 | ADR-08 双进程 | 同镜像 `api` + `worker` | 同一镜像可跑 `app.jobs.worker`；compose 增加 worker 服务 | 代码已实现。`FHK_JOB_MODE=inline` 时仍可在 API 内同步跑完（本地开发默认） |
-| A10 | ADR-09 SSE | `text/event-stream` 五类事件 | `POST /qa/ask/stream` 输出 route/evidence/token/citation/warning/done | 代码已实现。token 是生成完成后按 24 字分块，不是模型逐 token 流 |
+| A10 | ADR-09 SSE | `text/event-stream` 五类事件 | `POST /qa/ask/stream` 输出 route/evidence/token/citation/warning/done，另有 reset | 代码已实现。token 由模型分片增量解码得到，不再是生成完再切块 |
 | A11 | ADR-10 模型独立 | `embed`/`rerank`/`ocr`/`llm` 四个独立服务 | Ollama 承担 embed+llm；rerank 独立进程；OCR 在 API 进程内 | 文档已修改（和代码对齐）（部分）。embed 与 llm 共进程，模型切换要重启 Ollama |
 | A12 | §5.1 上传 | 202 + job + 六阶段状态机 | worker 模式 202 + `job_id`；inline 模式 201；状态仍是 `uploaded→parsed→indexed` | 部分代码已实现：异步与 job 已有，六阶段未拆 |
-| A13 | §5.2 提问 | route/evidence/token/citation/done | SSE 端点按该顺序下发；另有一次性 JSON 兼容端点 | 代码已实现（token 分块而非逐 token） |
+| A13 | §5.2 提问 | route/evidence/token/citation/done | 按该顺序下发；`done` 带 `first_token_ms`；另有一次性 JSON 兼容端点 | 代码已实现（token 为模型分片增量，正文被校验改动时补 `reset`） |
 | A14 | §5.3 提醒 | worker 30s 轮询 | worker 每 30s 对全部家庭 sweep；读写接口仍保留兜底 sweep | 代码已实现 |
 | A15 | §6 部署 | 8 个服务 | compose 只有 db/api/web | 文档已修改（和代码对齐）。见 §6 末尾注 |
-| A16 | §7 性能预算 | 20 万 chunk、P95 8s 等 | 未压测；当前单家庭千级 chunk | 文档保持不变（待修改代码）。NFR-04 达标前不对外宣称这些数字 |
+| A16 | §7 性能预算 | 20 万 chunk、P95 8s 等 | 首字/端到端延迟已有假模型门禁（`make perf`）；20 万 chunk 未压测 | 部分代码已实现（延迟断言）。NFR-04 达标前不对外宣称这些数字 |
 | A17 | §9 可观测 | `ingest_run` + `qa_trace` + `/metrics` | `ingest_run`、`qa_trace` 已落库；SSE 问答也写 trace | 部分代码已实现。`/metrics` 仍未做 |
 | A18 | 模块表 | 未列 `settings` | 新增 `app/settings`（配置合并、健康检查、重建索引） | 文档已修改（和代码对齐）：补模块行与 `api / qa → settings → store` 依赖 |
 

@@ -48,6 +48,7 @@ class Answer:
     note: str | None = None
     degraded: bool = False
     latency_ms: int = 0
+    first_token_ms: int = 0
     member_scope: str = "self"
     series: list[dict] = field(default_factory=list)
     trace: dict = field(default_factory=dict)
