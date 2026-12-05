@@ -104,6 +104,7 @@ function submit() {
 <template>
   <AppDialog
     :open="open"
+    :closable="!busy"
     title="新建提醒"
     description="按固定节奏提醒用药、复诊或检查；到点会出现在顶部铃铛里。"
     @close="emit('close')"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError, request } from "@/api/client";
 import { waitForJob } from "@/api/jobs";
@@ -68,6 +68,7 @@ const trashBusyId = ref("");
 const purgeTarget = ref<DocumentSummary | null>(null);
 
 const canWrite = computed(() => session.user?.role !== "viewer");
+const activeId = computed(() => String(route.params.id ?? ""));
 const memberName = computed(() => {
   const table = new Map(members.value.map((item) => [item.id, item.name]));
   return (id: string) => table.get(id) ?? "未知成员";
@@ -75,6 +76,10 @@ const memberName = computed(() => {
 const filterLabel = computed(() =>
   filterMember.value ? memberName.value(filterMember.value) : "全部成员",
 );
+const memberOptions = computed(() => [
+  { value: "", label: "全部成员" },
+  ...members.value.map((item) => ({ value: item.id, label: `${item.name}（${item.relation}）` })),
+]);
 const uploadMemberOptions = computed(() =>
   members.value.map((item) => ({ value: item.id, label: `${item.name}（${item.relation}）` })),
 );
@@ -142,8 +147,7 @@ function applyFilters() {
   void loadDocs();
 }
 
-function pickFilter(id: string) {
-  filterMember.value = id;
+function changeFilter() {
   page.value = 1;
   void loadDocs();
 }
@@ -228,11 +232,7 @@ async function submitUpload() {
   uploadNotice.value = `本次导入 ${ok} 份${duplicate ? `，${duplicate} 份重复已跳过` : ""}${
     failed ? `，${failed} 份失败` : ""
   }。`;
-  if (failed === 0) {
-    uploadFiles.value = [];
-  } else {
-    uploadFiles.value = [];
-  }
+  uploadFiles.value = [];
 }
 
 function askDelete(doc: DocumentSummary) {
@@ -246,6 +246,9 @@ async function confirmDelete() {
   deleteError.value = "";
   try {
     await deleteDocument(deleteTarget.value.id);
+    if (activeId.value === deleteTarget.value.id) {
+      router.push({ name: "documents" });
+    }
     deleteTarget.value = null;
     await loadDocs();
   } catch (err) {
@@ -298,6 +301,14 @@ async function purge() {
   }
 }
 
+// 详情里删除后会回到 /documents，左侧列表要跟着刷新
+watch(
+  () => route.params.id,
+  (id) => {
+    if (!id) void loadDocs();
+  },
+);
+
 onMounted(boot);
 </script>
 
@@ -307,7 +318,7 @@ onMounted(boot);
       <div>
         <h1>文档库</h1>
         <p class="page-head__desc">
-          导入报告后自动拆出指标，待确认的数值建议先核对原文再使用。
+          左侧选一份报告，右侧看原文与抽出的指标；待确认的数值建议先核对原文再使用。
         </p>
       </div>
       <div class="page-head__actions">
@@ -338,78 +349,58 @@ onMounted(boot);
       </button>
     </div>
 
-    <div class="docs-layout">
-      <aside class="docs-filter" aria-label="按成员筛选">
-        <p class="docs-filter__label">成员</p>
-        <template v-if="loading && members.length === 0">
-          <span v-for="i in 4" :key="i" class="skeleton docs-filter__skeleton" aria-hidden="true"></span>
-        </template>
-        <template v-else>
-          <button
-            class="docs-filter__item"
-            :class="{ 'is-active': filterMember === '' }"
-            type="button"
-            @click="pickFilter('')"
-          >
-            全部成员
-          </button>
-          <button
-            v-for="item in members"
-            :key="item.id"
-            class="docs-filter__item"
-            :class="{ 'is-active': item.id === filterMember }"
-            type="button"
-            @click="pickFilter(item.id)"
-          >
-            {{ item.name }}
-          </button>
-        </template>
-      </aside>
+    <form class="docs-toolbar" role="search" @submit.prevent="applyFilters">
+      <AppSelect
+        v-model="filterMember"
+        class="docs-toolbar__member"
+        :options="memberOptions"
+        aria-label="按成员筛选"
+        @update:model-value="changeFilter"
+      />
+      <input
+        v-model="searchInput"
+        class="input docs-toolbar__search"
+        type="search"
+        placeholder="搜机构或报告里的关键词"
+        aria-label="搜索文档"
+      />
+      <AppSelect
+        v-model="filterType"
+        :options="typeOptions"
+        aria-label="按类型筛选"
+        @update:model-value="changeFilter"
+      />
+      <label class="docs-toolbar__date">
+        <span class="tiny">从</span>
+        <input
+          v-model="filterFrom"
+          class="input"
+          type="date"
+          aria-label="起始日期"
+          @change="changeFilter"
+        />
+      </label>
+      <label class="docs-toolbar__date">
+        <span class="tiny">到</span>
+        <input
+          v-model="filterTo"
+          class="input"
+          type="date"
+          aria-label="结束日期"
+          @change="changeFilter"
+        />
+      </label>
+      <button class="btn btn--sm" type="submit">筛选</button>
+      <button v-if="hasFilters" class="btn btn--ghost btn--sm" type="button" @click="clearFilters">
+        清除
+      </button>
+    </form>
 
-      <div class="docs-main">
-        <form class="docs-toolbar" role="search" @submit.prevent="applyFilters">
-          <input
-            v-model="searchInput"
-            class="input docs-toolbar__search"
-            type="search"
-            placeholder="搜机构或报告里的关键词"
-            aria-label="搜索文档"
-          />
-          <AppSelect
-            v-model="filterType"
-            :options="typeOptions"
-            aria-label="按类型筛选"
-            @update:model-value="page = 1; loadDocs()"
-          />
-          <label class="docs-toolbar__date">
-            <span class="tiny">从</span>
-            <input
-              v-model="filterFrom"
-              class="input"
-              type="date"
-              aria-label="起始日期"
-              @change="page = 1; loadDocs()"
-            />
-          </label>
-          <label class="docs-toolbar__date">
-            <span class="tiny">到</span>
-            <input
-              v-model="filterTo"
-              class="input"
-              type="date"
-              aria-label="结束日期"
-              @change="page = 1; loadDocs()"
-            />
-          </label>
-          <button class="btn btn--sm" type="submit">筛选</button>
-          <button v-if="hasFilters" class="btn btn--ghost btn--sm" type="button" @click="clearFilters">
-            清除
-          </button>
-        </form>
-
+    <div class="docs-split">
+      <aside class="docs-list" aria-label="报告列表">
         <p v-if="!loading" class="docs-count">
-          {{ filterLabel }} · 共 {{ total }} 份资料
-          <template v-if="totalPages > 1"> · 第 {{ page }} / {{ totalPages }} 页</template>
+          {{ filterLabel }} · 共 {{ total }} 份
+          <template v-if="totalPages > 1"> · {{ page }} / {{ totalPages }} 页</template>
         </p>
         <p v-else class="docs-count"><SkeletonLine width="128px" /></p>
 
@@ -443,23 +434,30 @@ onMounted(boot);
 
         <template v-else>
           <ul class="doc-list">
-            <li v-for="doc in docs" :key="doc.id" class="doc-row">
+            <li
+              v-for="doc in docs"
+              :key="doc.id"
+              class="doc-row"
+              :class="{ 'is-active': doc.id === activeId }"
+            >
               <RouterLink
                 class="doc-row__main"
                 :to="{ name: 'document-detail', params: { id: doc.id } }"
               >
                 <span class="doc-row__title">{{ titleOf(doc) }}</span>
                 <span class="doc-row__meta">
-                  {{ doc.org ?? "未识别机构" }} · {{ memberName(doc.member_id) }} ·
-                  {{ sizeText(doc.file_size) }}
+                  {{ doc.org ?? "未识别机构" }} · {{ memberName(doc.member_id) }}
                   <template v-if="doc.page_count"> · {{ doc.page_count }} 页</template>
+                </span>
+                <span class="doc-row__meta">
+                  <span class="badge" :class="statusOf(doc).tone">{{ statusOf(doc).label }}</span>
+                  · {{ sizeText(doc.file_size) }}
                 </span>
               </RouterLink>
               <div class="doc-row__side">
-                <span class="badge" :class="statusOf(doc).tone">{{ statusOf(doc).label }}</span>
                 <button
                   v-if="canWrite"
-                  class="btn btn--quiet-danger"
+                  class="btn btn--quiet-danger btn--sm"
                   type="button"
                   @click="askDelete(doc)"
                 >
@@ -484,14 +482,34 @@ onMounted(boot);
             </button>
           </nav>
         </template>
-      </div>
+      </aside>
+
+      <section class="docs-detail" aria-label="报告详情">
+        <RouterView v-if="activeId" />
+        <EmptyState
+          v-else
+          title="从左边选一份报告"
+          description="选中后这里显示原文页、抽出的指标与待确认项。"
+        >
+          <button
+            v-if="canWrite"
+            class="btn btn--primary"
+            type="button"
+            :disabled="members.length === 0"
+            @click="openUpload"
+          >
+            导入报告
+          </button>
+        </EmptyState>
+      </section>
     </div>
 
     <AppDialog
       :open="uploadOpen"
       title="导入报告"
       :description="`支持 PDF 与常见图片格式，一次最多 ${MAX_BATCH_FILES} 份，单份不超过 25MB。同一份文件重复上传不会建两条记录。`"
-      @close="uploading ? null : (uploadOpen = false)"
+      :closable="!uploading"
+      @close="uploadOpen = false"
     >
       <div v-if="uploadError" class="alert alert--error" role="alert">
         <span class="alert__icon" aria-hidden="true">!</span>
@@ -617,7 +635,11 @@ onMounted(boot);
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
+}
+
+.docs-toolbar__member {
+  min-width: 168px;
 }
 
 .docs-toolbar__search {
@@ -633,6 +655,18 @@ onMounted(boot);
 
 .docs-toolbar__date .input {
   width: 140px;
+}
+
+.docs-split {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.docs-list,
+.docs-detail {
+  min-width: 0;
 }
 
 .docs-pager {
@@ -719,5 +753,23 @@ onMounted(boot);
   display: flex;
   flex: 0 0 auto;
   gap: 6px;
+}
+
+@media (max-width: 1180px) {
+  .docs-split {
+    grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .docs-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .docs-list {
+    max-height: 46vh;
+    overflow-y: auto;
+  }
 }
 </style>

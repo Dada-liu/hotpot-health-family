@@ -114,6 +114,7 @@ function submit() {
 <template>
   <AppDialog
     :open="open"
+    :closable="!busy"
     :title="member ? '编辑成员' : '添加成员'"
     :description="
       member

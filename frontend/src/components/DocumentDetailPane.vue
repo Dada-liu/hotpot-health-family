@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError, request } from "@/api/client";
 import {
@@ -18,11 +18,13 @@ import SkeletonRows from "@/components/skeletons/SkeletonRows.vue";
 import { useSessionStore } from "@/stores/session";
 import { DOC_TYPE_LABEL, FLAG_LABEL, sizeText, statusOf, titleOf } from "@/utils/documents";
 
+const props = defineProps<{ id: string }>();
+
 const route = useRoute();
 const router = useRouter();
 const session = useSessionStore();
 
-const documentId = String(route.params.id ?? "");
+const documentId = computed(() => props.id);
 const detail = ref<DocumentDetail | null>(null);
 const members = ref<Member[]>([]);
 const loading = ref(true);
@@ -71,12 +73,26 @@ const pageBoxes = computed(() => {
   return boxes;
 });
 
+function resetView() {
+  detail.value = null;
+  loading.value = true;
+  loadError.value = "";
+  page.value = 1;
+  totalPages.value = 1;
+  activeResultId.value = null;
+  deepBox.value = null;
+  deleteOpen.value = false;
+  editing.value = null;
+  rowError.value = "";
+  confirmError.value = "";
+}
+
 async function load() {
   loading.value = true;
   loadError.value = "";
   try {
     const [data, memberList] = await Promise.all([
-      getDocument(documentId),
+      getDocument(documentId.value),
       request<Member[]>("/members"),
     ]);
     detail.value = data;
@@ -121,7 +137,7 @@ async function saveResult() {
   saving.value = true;
   editError.value = "";
   try {
-    const updated = await patchResult(documentId, editing.value.id, {
+    const updated = await patchResult(documentId.value, editing.value.id, {
       analyte_name: editForm.value.analyte_name.trim(),
       value_text: editForm.value.value_text.trim(),
       unit: editForm.value.unit.trim() || null,
@@ -144,8 +160,8 @@ async function decide(item: LabResult, decision: "confirmed" | "rejected" | "pen
   rowBusyId.value = item.id;
   rowError.value = "";
   try {
-    await patchResult(documentId, item.id, { review_status: decision });
-    detail.value = await getDocument(documentId);
+    await patchResult(documentId.value, item.id, { review_status: decision });
+    detail.value = await getDocument(documentId.value);
   } catch (err) {
     rowError.value = err instanceof ApiError ? err.message : "操作失败，请稍后重试";
   } finally {
@@ -157,7 +173,7 @@ async function confirmAll() {
   confirming.value = true;
   confirmError.value = "";
   try {
-    detail.value = await confirmDocument(documentId);
+    detail.value = await confirmDocument(documentId.value);
   } catch (err) {
     confirmError.value = err instanceof ApiError ? err.message : "确认失败，请稍后重试";
   } finally {
@@ -169,7 +185,8 @@ async function removeDocument() {
   deleting.value = true;
   deleteError.value = "";
   try {
-    await deleteDocument(documentId);
+    await deleteDocument(documentId.value);
+    deleteOpen.value = false;
     router.push({ name: "documents" });
   } catch (err) {
     deleteError.value = err instanceof ApiError ? err.message : "删除失败，请稍后重试";
@@ -182,21 +199,27 @@ function shiftPage(delta: number) {
   page.value = Math.min(Math.max(page.value + delta, 1), totalPages.value);
 }
 
-onMounted(load);
+watch(
+  () => props.id,
+  () => {
+    resetView();
+    void load();
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
-  <section class="page-shell">
-    <div class="page-head">
-      <div>
-        <RouterLink class="back-link" :to="{ name: 'documents' }">← 返回文档库</RouterLink>
-        <h1 class="detail-title">
+  <div class="detail-pane">
+    <div class="detail-pane__head">
+      <div class="detail-pane__titles">
+        <h2 class="detail-pane__title">
           {{ doc ? titleOf(doc) : "报告原文" }}
           <span v-if="doc" class="badge" :class="statusOf(doc).tone">
             {{ statusOf(doc).label }}
           </span>
-        </h1>
-        <p class="page-head__desc">
+        </h2>
+        <p class="detail-pane__meta">
           <template v-if="doc">
             {{ memberName }} · {{ doc.org ?? "未识别机构" }} ·
             {{ doc.doc_date ?? "未识别日期" }} · {{ sizeText(doc.file_size) }}
@@ -204,23 +227,23 @@ onMounted(load);
           <SkeletonLine v-else-if="loading" width="260px" />
         </p>
       </div>
-      <div class="page-head__actions">
+      <div v-if="doc" class="detail-pane__actions">
         <button
           v-if="canWrite && pendingCount > 0"
-          class="btn btn--primary"
+          class="btn btn--primary btn--sm"
           type="button"
           :disabled="confirming"
           @click="confirmAll"
         >
-          {{ confirming ? "确认中…" : `确认这 ${pendingCount} 项` }}
+          {{ confirming ? "确认中…" : `确认 ${pendingCount} 项` }}
         </button>
         <button
           v-if="canWrite"
-          class="btn btn--quiet-danger"
+          class="btn btn--quiet-danger btn--sm"
           type="button"
           @click="deleteOpen = true"
         >
-          删除资料
+          删除
         </button>
       </div>
     </div>
@@ -275,12 +298,7 @@ onMounted(load);
         <div class="viewer-toolbar">
           <span class="viewer-toolbar__label">{{ DOC_TYPE_LABEL[doc.doc_type] }}</span>
           <div class="viewer-toolbar__nav">
-            <button
-              class="btn btn--sm"
-              type="button"
-              :disabled="page <= 1"
-              @click="shiftPage(-1)"
-            >
+            <button class="btn btn--sm" type="button" :disabled="page <= 1" @click="shiftPage(-1)">
               上一页
             </button>
             <span class="viewer-toolbar__page">第 {{ page }} / {{ totalPages }} 页</span>
@@ -393,6 +411,7 @@ onMounted(load);
       :open="editing !== null"
       title="校正指标"
       description="保存后按数值与参考区间重新判定偏高或偏低。"
+      :closable="!saving"
       @close="editing = null"
     >
       <div v-if="editError" class="alert alert--error" role="alert">
@@ -442,5 +461,5 @@ onMounted(load);
       @close="deleteOpen = false"
       @confirm="removeDocument"
     />
-  </section>
+  </div>
 </template>

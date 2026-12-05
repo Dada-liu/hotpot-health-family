@@ -4,9 +4,10 @@ import type { AnalyteSeries } from "@/api/types";
 
 const props = defineProps<{ series: AnalyteSeries }>();
 
-const WIDTH = 260;
-const HEIGHT = 96;
-const PAD = 8;
+// 宽高比按“填满气泡宽度但仍压得住高度”定，避免一张图吃掉整屏
+const WIDTH = 380;
+const HEIGHT = 104;
+const PAD = 10;
 
 const values = computed(() => props.series.points.map((point) => point.value_num));
 
@@ -47,6 +48,16 @@ const band = computed(() => {
 });
 
 const latestFlag = computed(() => props.series.points.at(-1)?.flag ?? "unknown");
+
+// 参考区间的上下界标在图右侧，否则那条浅色带只是装饰，读不出区间
+const refLabels = computed(() => {
+  const low = props.series.ref_low;
+  const high = props.series.ref_high;
+  if (low === null || high === null) return null;
+  const top = y(high);
+  const bottom = y(low);
+  return { high: Math.max(top - 3, 9), low: Math.min(bottom + 9, HEIGHT - 2) };
+});
 </script>
 
 <template>
@@ -72,6 +83,20 @@ const latestFlag = computed(() => props.series.points.at(-1)?.flag ?? "unknown")
         :height="band.height"
         class="trend__band"
       />
+      <text
+        v-if="refLabels"
+        class="trend__ref"
+        :x="WIDTH - 2"
+        :y="refLabels.high"
+        text-anchor="end"
+      >{{ series.ref_high }}</text>
+      <text
+        v-if="refLabels"
+        class="trend__ref"
+        :x="WIDTH - 2"
+        :y="refLabels.low"
+        text-anchor="end"
+      >{{ series.ref_low }}</text>
       <polyline :points="line" class="trend__line" />
       <circle
         v-for="(point, index) in series.points"

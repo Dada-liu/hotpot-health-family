@@ -29,6 +29,7 @@ const matched = computed(() => typed.value.trim() === props.name);
 <template>
   <AppDialog
     :open="open"
+    :closable="!busy"
     title="删除成员？"
     :description="`删除「${name}」后，该成员的档案与已导入的报告会一并移除，无法恢复。`"
     @close="emit('close')"

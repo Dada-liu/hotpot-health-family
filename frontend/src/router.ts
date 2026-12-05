@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from "vue-router";
 import { useSessionStore } from "@/stores/session";
 import LoginView from "@/views/LoginView.vue";
 import AskView from "@/views/AskView.vue";
-import DocumentDetailView from "@/views/DocumentDetailView.vue";
+import DocumentDetailPane from "@/components/DocumentDetailPane.vue";
 import DocumentsView from "@/views/DocumentsView.vue";
 import MemberDetailView from "@/views/MemberDetailView.vue";
 import MembersView from "@/views/MembersView.vue";
@@ -22,13 +22,20 @@ const router = createRouter({
       props: true,
       meta: { title: "成员档案" },
     },
-    { path: "/documents", name: "documents", component: DocumentsView, meta: { title: "文档库" } },
     {
-      path: "/documents/:id",
-      name: "document-detail",
-      component: DocumentDetailView,
-      props: true,
-      meta: { title: "报告原文" },
+      path: "/documents",
+      name: "documents",
+      component: DocumentsView,
+      meta: { title: "文档库" },
+      children: [
+        {
+          path: ":id",
+          name: "document-detail",
+          component: DocumentDetailPane,
+          props: true,
+          meta: { title: "报告原文" },
+        },
+      ],
     },
     { path: "/ask", name: "ask", component: AskView, meta: { title: "问答" } },
     { path: "/reminders", name: "reminders", component: RemindersView, meta: { title: "提醒" } },
@@ -38,6 +45,8 @@ const router = createRouter({
       component: SettingsView,
       meta: { ownerOnly: true, title: "设置" },
     },
+    // 地址写错（例如手输 /members）时回首页，而不是渲染一整页空白
+    { path: "/:pathMatch(.*)*", redirect: "/" },
   ],
 });
 

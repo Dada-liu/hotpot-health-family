@@ -26,7 +26,13 @@ const matched = computed(() => !props.confirmText || typed.value.trim() === prop
 </script>
 
 <template>
-  <AppDialog :open="open" :title="title" :description="description" @close="emit('close')">
+  <AppDialog
+    :open="open"
+    :closable="!busy"
+    :title="title"
+    :description="description"
+    @close="emit('close')"
+  >
     <div v-if="error" class="alert alert--error" role="alert">
       <span class="alert__icon" aria-hidden="true">!</span>
       <div class="alert__body">{{ error }}</div>
